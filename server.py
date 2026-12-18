@@ -1,0 +1,3708 @@
+#!/usr/bin/env python3
+"""ViceCut — server locale. Solo libreria standard di Python.
+
+I segni sul ritmo usano librosa, se è installato. Senza, il resto funziona.
+"""
+
+import cgi
+import ctypes
+import json
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import threading
+import urllib.parse
+import uuid
+import webbrowser
+import zlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+EXPORTS = ROOT / "exports"
+TMP = ROOT / "tmp"
+IMPORTS = ROOT / "imports"
+BAD_LINK = "Incolla un link http o https del video."
+BAD_SCHEME = "Il link deve iniziare con http o https."
+YTDLP_MISSING = "Per importare i link serve yt-dlp. Nel Terminale: brew install yt-dlp"
+DEFAULT_LOGO = "/Users/quaregna/Desktop/Logo angolo NightInVice.png"
+DEFAULT_MUSIC = "/Users/quaregna/Desktop/mp3/Flour on the Handle.mp3"
+FORMATS = {
+    "youtube": (1920, 1080),
+    "short": (1080, 1920),
+    "square": (1080, 1080),
+    "classic": (1440, 1080),
+}
+QUALITY_CRF = {"low": "28", "medium": "23", "high": "20", "very_high": "16"}
+FONT_CANDIDATES = (
+    "/System/Library/Fonts/Supplemental/Arial.ttf",
+    "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
+    "/Library/Fonts/Arial.ttf",
+    "/System/Library/Fonts/Helvetica.ttc",
+)
+
+JOBS = {}
+JOBS_LOCK = threading.Lock()
+_FFMPEG = None
+_HAS_DRAWTEXT = None
+
+
+def find_ffmpeg():
+    global _FFMPEG
+    if _FFMPEG:
+        return _FFMPEG
+    candidates = []
+    found = shutil.which("ffmpeg")
+    if found:
+        candidates.append(found)
+    candidates.extend(
+        [
+            "/opt/homebrew/bin/ffmpeg",
+            "/usr/local/bin/ffmpeg",
+        ]
+    )
+    for candidate in candidates:
+        if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            _FFMPEG = candidate
+            return candidate
+    raise RuntimeError(
+        "ffmpeg non è installato. Nel Terminale scrivi: brew install ffmpeg"
+    )
+
+
+def find_ffprobe():
+    ffmpeg = find_ffmpeg()
+    sibling = os.path.join(os.path.dirname(ffmpeg), "ffprobe")
+    if os.path.isfile(sibling) and os.access(sibling, os.X_OK):
+        return sibling
+    found = shutil.which("ffprobe")
+    if found:
+        return found
+    raise RuntimeError("ffprobe non trovato accanto a ffmpeg.")
+
+
+_FILTER_CACHE = {}
+
+
+def ffmpeg_has_filter(name):
+    global _HAS_DRAWTEXT
+    if name == "drawtext" and _HAS_DRAWTEXT is not None:
+        return _HAS_DRAWTEXT
+    if name in _FILTER_CACHE:
+        return _FILTER_CACHE[name]
+    result = subprocess.run(
+        [find_ffmpeg(), "-hide_banner", "-filters"],
+        capture_output=True,
+        text=True,
+    )
+    found = False
+    for line in result.stdout.splitlines():
+        bits = line.split()
+        if len(bits) >= 2 and bits[1] == name:
+            found = True
+            break
+    _FILTER_CACHE[name] = found
+    if name == "drawtext":
+        _HAS_DRAWTEXT = found
+    return found
+
+
+def find_font():
+    for path in FONT_CANDIDATES:
+        if os.path.isfile(path):
+            return path
+    return None
+
+
+def num(raw, key, default, lo, hi):
+    try:
+        value = float(raw.get(key, default))
+    except (TypeError, ValueError):
+        value = float(default)
+    if value != value:
+        value = float(default)
+    return max(lo, min(hi, value))
+
+
+def clean_name(name):
+    base = os.path.basename(str(name or "").strip()) or "nightinvice.mp4"
+    base = re.sub(r"[^A-Za-z0-9._ ()-]+", "_", base)
+    if not base.lower().endswith(".mp4"):
+        base += ".mp4"
+    if base.strip("._ ") in {"", "mp4"}:
+        base = "nightinvice.mp4"
+    return base
+
+
+def clean_settings(raw):
+    if not isinstance(raw, dict):
+        raise ValueError("Impostazioni non valide.")
+    fmt = raw.get("format") or "youtube"
+    if fmt not in FORMATS:
+        raise ValueError("Formato non valido.")
+    fit = raw.get("fit") or ("blur" if raw.get("blurBg") else "crop")
+    if fit not in {"crop", "blur", "color"}:
+        raise ValueError("Adattamento non valido.")
+    quality = raw.get("quality") or "high"
+    if quality not in QUALITY_CRF:
+        raise ValueError("Qualità non valida.")
+    scope = raw.get("exportScope") or "social"
+    if scope not in {"social", "canvas"}:
+        raise ValueError("Esportazione non valida.")
+    container = raw.get("container") or "mp4"
+    if container not in {"mp4", "webm"}:
+        raise ValueError("Contenitore non valido.")
+    color = raw.get("color") or "none"
+    if color not in {"none", "bw", "warm", "cool"}:
+        raise ValueError("Filtro colore non valido.")
+    effects = raw.get("effects") or {}
+    if not isinstance(effects, dict):
+        effects = {}
+    text = str(raw.get("text") or "").replace("\r", " ").replace("\n", " ").strip()
+    text = text[:160]
+    clip_raw = raw.get("clipSeconds", None)
+    if clip_raw in (None, "", "full", "intero", 0, "0"):
+        clip_seconds = None
+    else:
+        try:
+            clip_seconds = int(clip_raw)
+        except (TypeError, ValueError):
+            raise ValueError("Lunghezza clip non valida.")
+        if clip_seconds not in (30, 60):
+            raise ValueError("Lunghezza clip non valida.")
+    trim_start = num(raw, "trimStart", 0, 0, 24 * 3600)
+    trim_end = raw.get("trimEnd", None)
+    if trim_end in ("", None):
+        trim_end = None
+    else:
+        trim_end = float(trim_end)
+        if trim_end <= trim_start:
+            raise ValueError("La fine del ritaglio deve essere dopo l'inizio.")
+        if trim_end - trim_start < 0.2:
+            raise ValueError("Il ritaglio è troppo corto.")
+    return {
+        "format": fmt,
+        "logoX": num(raw, "logoX", 0.03, 0, 0.95),
+        "logoY": num(raw, "logoY", 0.03, 0, 0.95),
+        "logoW": num(raw, "logoW", 0.18, 0.05, 0.7),
+        "useDefaultLogo": bool(raw.get("useDefaultLogo")),
+        "trimStart": trim_start,
+        "trimEnd": trim_end,
+        "text": text,
+        "textX": num(raw, "textX", 0.08, 0, 0.95),
+        "textY": num(raw, "textY", 0.72, 0, 0.95),
+        "textSize": num(raw, "textSize", 0.06, 0.02, 0.2),
+        "gameVol": num(raw, "gameVol", 0.9, 0, 1),
+        "musicVol": num(raw, "musicVol", 0.16, 0, 1),
+        "useDefaultMusic": bool(raw.get("useDefaultMusic")),
+        "speed": num(raw, "speed", 1, 0.5, 2),
+        "hflip": bool(raw.get("hflip")),
+        "fadeIn": num(raw, "fadeIn", 0, 0, 30),
+        "fadeOut": num(raw, "fadeOut", 0, 0, 30),
+        "brightness": num(raw, "brightness", 0, -1, 1),
+        "contrast": num(raw, "contrast", 1, 0, 3),
+        "saturation": num(raw, "saturation", 1, 0, 3),
+        "gradeLift": num(raw, "gradeLift", 0, -1, 1),
+        "gradeGamma": num(raw, "gradeGamma", 0, -1, 1),
+        "gradeGain": num(raw, "gradeGain", 0, -1, 1),
+        "gradeTemp": num(raw, "gradeTemp", 0, -1, 1),
+        "gradeTint": num(raw, "gradeTint", 0, -1, 1),
+        "color": color,
+        "blurBg": fit == "blur",
+        "fit": fit,
+        "bgColor": clean_hex_color(raw.get("bgColor"), "111111"),
+        "textColor": clean_hex_color(raw.get("textColor"), "ffffff"),
+        "effects": {
+            "vignette": bool(effects.get("vignette")),
+            "sharp": bool(effects.get("sharp")),
+            "grain": bool(effects.get("grain")),
+            "cinema": bool(effects.get("cinema")),
+            "glitch": bool(effects.get("glitch")),
+            "flash": bool(effects.get("flash")),
+            "stabilize": bool(effects.get("stabilize")),
+            "blur": bool(effects.get("blur")),
+        },
+        "outputName": clean_name(raw.get("outputName")),
+        "clipSeconds": clip_seconds,
+        "importId": clean_import_id(raw.get("importId")),
+        "clips": clean_clip_list(raw.get("clips")),
+        "captions": clean_captions(raw.get("captions")),
+        "texts": clean_overlay_list(raw.get("texts"), "text"),
+        "shapes": clean_overlay_list(raw.get("shapes"), "shape"),
+        "markers": clean_markers(raw.get("markers")),
+        "angleImports": clean_angle_imports(raw.get("angleImports")),
+        "quality": quality,
+        "exportScope": scope,
+        "container": container,
+        "canvasW": even_canvas(raw.get("canvasW")),
+        "canvasH": even_canvas(raw.get("canvasH")),
+        "crossfade": num(raw, "crossfade", 0, 0, 2),
+        "maintainPitch": raw.get("maintainPitch", True) is not False,
+        "includeAudio": raw.get("includeAudio", True) is not False,
+        "youtubeLoud": raw.get("youtubeLoud", True) is not False,
+        "duckMusic": raw.get("duckMusic", True) is not False,
+    }
+
+
+def clean_clip_list(raw):
+    """Tagli in ordine di timeline. None lascia il vecchio ritaglio unico."""
+    if raw is None:
+        return None
+    if not isinstance(raw, list):
+        raise ValueError("Timeline non valida.")
+    cleaned = []
+    for item in raw[:240]:
+        if not isinstance(item, dict):
+            raise ValueError("Timeline non valida.")
+        try:
+            start = float(item.get("start"))
+            end = float(item.get("end"))
+        except (TypeError, ValueError):
+            raise ValueError("Timeline non valida.")
+        if start != start or end != end or start < 0 or end > 24 * 3600 or end <= start:
+            raise ValueError("Timeline non valida.")
+        try:
+            source = int(item.get("source") or 0)
+        except (TypeError, ValueError):
+            raise ValueError("Timeline non valida.")
+        if source < 0 or source > 8:
+            raise ValueError("Angolo non valido.")
+        if end - start < 0.05:
+            continue
+        cleaned.append((round(start, 3), round(end, 3), source))
+    if not cleaned:
+        raise ValueError("La timeline è vuota.")
+    return cleaned
+
+
+def clean_hex_color(raw, default):
+    text = str(raw or "").strip().lstrip("#")
+    if len(text) == 3 and re.fullmatch(r"[0-9A-Fa-f]{3}", text):
+        text = "".join(ch * 2 for ch in text)
+    if not re.fullmatch(r"[0-9A-Fa-f]{6}", text):
+        return default
+    return text.lower()
+
+
+def even_canvas(raw):
+    if raw in (None, "", 0, "0"):
+        return 0
+    try:
+        number = int(float(raw))
+    except (TypeError, ValueError):
+        raise ValueError("Misura della tela non valida.")
+    if number < 256 or number > 3840:
+        raise ValueError("La tela deve stare fra 256 e 3840 pixel.")
+    if number % 2:
+        number -= 1
+    return number
+
+
+def clean_overlay_list(raw, kind):
+    if not raw:
+        return []
+    if not isinstance(raw, list):
+        raise ValueError("Livelli non validi.")
+    items = []
+    for item in raw[:80]:
+        if not isinstance(item, dict):
+            raise ValueError("Livelli non validi.")
+        try:
+            start = float(item.get("start"))
+            end = float(item.get("end"))
+        except (TypeError, ValueError):
+            raise ValueError("Livelli non validi.")
+        if start < 0 or end > 24 * 3600 or end - start < 0.05:
+            continue
+        entry = {
+            "start": round(start, 3),
+            "end": round(end, 3),
+            "x": num(item, "x", 0.08, 0, 1),
+            "y": num(item, "y", 0.7, 0, 1),
+            "color": clean_hex_color(item.get("color"), "ffffff" if kind == "text" else "e6c27a"),
+        }
+        if kind == "text":
+            text = str(item.get("text") or "").replace("\r", " ").replace("\n", " ").strip()[:160]
+            if not text:
+                continue
+            entry["text"] = text
+            entry["size"] = num(item, "size", 0.06, 0.02, 0.2)
+        else:
+            shape = item.get("kind") if item.get("kind") in {"rect", "ellipse"} else "rect"
+            entry["kind"] = shape
+            entry["w"] = num(item, "w", 0.22, 0.02, 1)
+            entry["h"] = num(item, "h", 0.14, 0.02, 1)
+        items.append(entry)
+    return items
+
+
+def clean_markers(raw):
+    if not raw:
+        return []
+    if not isinstance(raw, list):
+        raise ValueError("Segni non validi.")
+    markers = []
+    for item in raw[:480]:
+        if not isinstance(item, dict):
+            continue
+        try:
+            stamp = float(item.get("time"))
+        except (TypeError, ValueError):
+            continue
+        if stamp < 0 or stamp > 24 * 3600:
+            continue
+        name = str(item.get("name") or "Segno").replace("\r", " ").replace("\n", " ").strip()[:80] or "Segno"
+        markers.append({
+            "time": round(stamp, 3),
+            "name": name,
+            "color": clean_hex_color(item.get("color"), "e6c27a"),
+        })
+    return markers
+
+
+def clean_captions(raw):
+    if not raw:
+        return []
+    if not isinstance(raw, list):
+        raise ValueError("Sottotitoli non validi.")
+    cues = []
+    for item in raw[:400]:
+        if not isinstance(item, dict):
+            raise ValueError("Sottotitoli non validi.")
+        try:
+            start = float(item.get("start"))
+            end = float(item.get("end"))
+        except (TypeError, ValueError):
+            raise ValueError("Sottotitoli non validi.")
+        text = str(item.get("text") or "").replace("\r", " ").replace("\n", " ").strip()[:180]
+        if start < 0 or end > 24 * 3600 or end - start < 0.05 or not text:
+            continue
+        cues.append({"start": round(start, 3), "end": round(end, 3), "text": text})
+    return cues
+
+
+def clean_angle_imports(raw):
+    if not raw:
+        return []
+    if not isinstance(raw, list):
+        raise ValueError("Angoli non validi.")
+    return [clean_import_id(item) for item in raw[:8]]
+
+
+def clip_parts(clip):
+    start = float(clip[0])
+    end = None if clip[1] is None else float(clip[1])
+    source = int(clip[2]) if len(clip) > 2 and clip[2] is not None else 0
+    return start, end, source
+
+
+def slice_sequence(clips, clip_len, speed):
+    """Spezza la sequenza montata. Ogni gruppo è una lista di pezzi del file originale."""
+    if not clips:
+        raise ValueError("La timeline è vuota.")
+    speed = float(speed) if speed else 1.0
+    normalized = [clip_parts(clip) for clip in clips]
+    if clip_len is None:
+        return [normalized]
+    total_out = sum(end - start for start, end, _source in normalized) / speed
+    groups = []
+    for window_start, window_end in plan_segments(0, total_out, clip_len):
+        pieces = []
+        cursor = 0.0
+        for start, end, source in normalized:
+            dur_out = (end - start) / speed
+            lo = max(cursor, window_start)
+            hi = min(cursor + dur_out, window_end)
+            if hi - lo >= 0.05:
+                pieces.append((start + (lo - cursor) * speed, start + (hi - cursor) * speed, source))
+            cursor += dur_out
+        if pieces:
+            groups.append(pieces)
+    if not groups:
+        raise ValueError("La timeline è vuota.")
+    return groups
+
+
+def pieces_output_duration(pieces, speed, video_path):
+    total = 0.0
+    full = None
+    for clip in pieces:
+        start, end, _source = clip_parts(clip)
+        if end is None:
+            if full is None:
+                full = probe_duration(video_path)
+            if full is None:
+                return None
+            end = full
+        total += max(0.0, float(end) - float(start))
+    if total <= 0:
+        return None
+    return total / float(speed or 1)
+
+
+def clean_import_id(raw):
+    text = str(raw or "").strip().lower()
+    if not text:
+        return ""
+    if not re.fullmatch(r"[a-f0-9]{32}", text):
+        raise ValueError("Importazione non valida.")
+    return text
+
+
+def validate_import_url(raw):
+    """Accetta qualsiasi link http(s): siti di yt-dlp e file diretti. Non scarica nulla."""
+    text = str(raw or "").strip()
+    if not text or any(char.isspace() for char in text):
+        raise ValueError(BAD_LINK)
+    parts = urllib.parse.urlsplit(text)
+    scheme = parts.scheme.lower()
+    if scheme not in ("http", "https"):
+        raise ValueError(BAD_SCHEME)
+    try:
+        host = (parts.hostname or "").lower().rstrip(".")
+        parts.port
+    except ValueError:
+        raise ValueError(BAD_LINK)
+    if not host:
+        raise ValueError(BAD_LINK)
+    return urllib.parse.urlunsplit((scheme, parts.netloc, parts.path, parts.query, ""))
+
+
+def is_youtube_host(url):
+    host = (urllib.parse.urlparse(url).hostname or "").lower().rstrip(".")
+    if host.startswith("www.") or host.startswith("m."):
+        host = host.split(".", 1)[1]
+    return host in {"youtube.com", "youtu.be", "youtube-nocookie.com"} or host.endswith(".youtube.com")
+
+
+def find_ytdlp():
+    # Homebrew first: a newer binary must win over an old yt-dlp earlier on PATH
+    # and over the outdated Python module, which YouTube now rejects.
+    for candidate in ("/opt/homebrew/bin/yt-dlp", "/usr/local/bin/yt-dlp"):
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return [candidate]
+    found = shutil.which("yt-dlp")
+    if found and os.path.isfile(found) and os.access(found, os.X_OK):
+        return [found]
+    try:
+        probe = subprocess.run(
+            [sys.executable, "-c", "import yt_dlp"],
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if probe.returncode == 0:
+        return [sys.executable, "-m", "yt_dlp"]
+    return None
+
+
+def latest_import():
+    """Ultimo video già scaricato, così riaprendo l'app non si riscarica."""
+    if not IMPORTS.is_dir():
+        return None
+    best = None
+    best_mtime = -1
+    for folder in IMPORTS.iterdir():
+        if not folder.is_dir() or not re.fullmatch(r"[a-f0-9]{32}", folder.name):
+            continue
+        video = folder / "video.mp4"
+        try:
+            if not video.is_file() or video.stat().st_size < 1000:
+                continue
+            mtime = video.stat().st_mtime
+        except OSError:
+            continue
+        if mtime <= best_mtime:
+            continue
+        best_mtime = mtime
+        title = "Video importato"
+        title_file = folder / "title.txt"
+        if title_file.is_file():
+            try:
+                title = title_file.read_text(encoding="utf-8").strip() or title
+            except OSError:
+                pass
+        best = {"id": folder.name, "name": title[:180], "media": "/media/" + folder.name}
+    return best
+
+
+def resolve_import(import_id):
+    if not import_id:
+        return None
+    folder = (IMPORTS / import_id).resolve()
+    if folder.parent != IMPORTS.resolve() or not folder.is_dir():
+        return None
+    video = folder / "video.mp4"
+    if video.is_file() and video.stat().st_size > 0:
+        return str(video)
+    return None
+
+
+def settle_download(folder):
+    exact = folder / "video.mp4"
+    files = [item for item in folder.iterdir() if item.is_file() and ".part" not in item.name]
+    mp4s = [item for item in files if item.suffix.lower() == ".mp4" and item.stat().st_size > 0]
+    if exact.is_file() and exact.stat().st_size > 0:
+        return exact
+    if mp4s:
+        mp4s.sort(key=lambda item: item.stat().st_size, reverse=True)
+        if mp4s[0] != exact:
+            mp4s[0].replace(exact)
+        return exact
+    others = [
+        item
+        for item in files
+        if item.suffix.lower() in {".webm", ".mkv", ".mov", ".m4v"} and item.stat().st_size > 0
+    ]
+    if not others:
+        raise RuntimeError("Non sono riuscito a scaricare questo link.")
+    others.sort(key=lambda item: item.stat().st_size, reverse=True)
+    result = subprocess.run(
+        [find_ffmpeg(), "-y", "-i", str(others[0]), "-c", "copy", str(exact)],
+        capture_output=True,
+        text=True,
+        errors="replace",
+    )
+    if result.returncode != 0 or not exact.is_file():
+        raise RuntimeError("Non sono riuscito a scaricare questo link.")
+    return exact
+
+
+def clear_download_files(folder):
+    for item in list(folder.iterdir()):
+        if item.is_dir():
+            shutil.rmtree(item, ignore_errors=True)
+        else:
+            item.unlink(missing_ok=True)
+
+
+def import_failure_message(stderr, stdout=""):
+    text = "\n".join(part for part in (stderr, stdout) if part)
+    low = text.lower()
+    if "private video" in low or "video is private" in low:
+        return "Questo video è privato."
+    if "sign in to confirm" in low or "not a bot" in low:
+        return "YouTube ha bloccato il download automatico. Riprova tra poco."
+    if "video unavailable" in low or "has been removed" in low or "this video is unavailable" in low:
+        return "Questo video non è disponibile."
+    if "page needs to be reloaded" in low or "sabr streaming" in low or "unable to extract" in low:
+        return "YouTube ha rifiutato il download. Dal Terminale: brew install yt-dlp"
+    if "requested format is not available" in low or "only images are available" in low:
+        return "Questo link non ha un formato video riproducibile."
+    if "http error 403" in low or "403: forbidden" in low:
+        return "YouTube ha bloccato il download. Dal Terminale: brew upgrade yt-dlp"
+    for line in reversed(text.splitlines()):
+        raw = line.strip()
+        if not raw.startswith("ERROR:"):
+            continue
+        detail = raw.split("ERROR:", 1)[1].strip()
+        detail = re.sub(r"^\[[^\]]+\]\s*", "", detail)
+        detail = re.sub(r"^[A-Za-z0-9_-]{6,}:\s*", "", detail)
+        detail = re.sub(r"\s+", " ", detail)[:220]
+        if detail:
+            return "Non sono riuscito a scaricare questo link. " + detail
+    return "Non sono riuscito a scaricare questo link."
+
+
+def youtube_should_retry(stderr, stdout=""):
+    low = ((stderr or "") + "\n" + (stdout or "")).lower()
+    needles = (
+        "page needs to be reloaded",
+        "sabr streaming",
+        "unable to extract",
+        "only images are available",
+        "requested format is not available",
+        "http error 403",
+        "403: forbidden",
+        "sign in to confirm",
+    )
+    return any(needle in low for needle in needles)
+
+
+def stream_codec(path, selector):
+    result = subprocess.run(
+        [
+            find_ffprobe(),
+            "-v",
+            "error",
+            "-select_streams",
+            selector,
+            "-show_entries",
+            "stream=codec_name",
+            "-of",
+            "csv=p=0",
+            path,
+        ],
+        capture_output=True,
+        text=True,
+    )
+    lines = [line.strip().lower() for line in (result.stdout or "").splitlines() if line.strip()]
+    return lines[0] if lines else ""
+
+
+def ensure_browser_mp4(path):
+    """Il lettore del Mac apre H.264/HEVC con audio AAC. Il resto viene preparato."""
+    path = Path(path)
+    video = stream_codec(str(path), "v:0")
+    audio = stream_codec(str(path), "a:0")
+    video_ok = video in {"h264", "hevc"}
+    audio_ok = audio in {"", "aac"}
+    if video_ok and audio_ok:
+        return path
+    if not video:
+        raise RuntimeError("Ho scaricato il file, ma non contiene un video.")
+    dest = path.with_name("video.browser.mp4")
+    cmd = [find_ffmpeg(), "-y", "-i", str(path)]
+    if video_ok:
+        cmd += ["-c:v", "copy"]
+    else:
+        cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"]
+    if not audio:
+        cmd += ["-an"]
+    elif audio_ok:
+        cmd += ["-c:a", "copy"]
+    else:
+        cmd += ["-c:a", "aac", "-b:a", "160k"]
+    cmd += ["-movflags", "+faststart", str(dest)]
+    result = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
+    if result.returncode != 0 or not dest.is_file() or dest.stat().st_size == 0:
+        raise RuntimeError("Ho scaricato il video, ma il Mac non riesce a prepararlo per l'anteprima.")
+    dest.replace(path)
+    return path
+
+
+def run_ytdlp(cmd, progress=None):
+    """Esegue yt-dlp e, se c'è un lavoro, aggiorna la percentuale dalle righe [download]."""
+    env = os.environ.copy()
+    env["PYTHONUNBUFFERED"] = "1"
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        errors="replace",
+        bufsize=1,
+        env=env,
+    )
+    stdout_lines = []
+    stderr_lines = []
+
+    def pump(stream, bucket, track):
+        for line in stream:
+            bucket.append(line)
+            if not track or progress is None:
+                continue
+            match = re.search(r"\[download\]\s+([\d.]+)%", line)
+            if not match:
+                continue
+            percent = min(99, int(float(match.group(1))))
+            progress["percent"] = percent
+            progress["message"] = "Sto scaricando il video… {}%".format(percent)
+
+    threads = (
+        threading.Thread(target=pump, args=(proc.stdout, stdout_lines, True), daemon=True),
+        threading.Thread(target=pump, args=(proc.stderr, stderr_lines, True), daemon=True),
+    )
+    for thread in threads:
+        thread.start()
+    code = proc.wait()
+    for thread in threads:
+        thread.join()
+
+    class Result:
+        returncode = code
+        stdout = "".join(stdout_lines)
+        stderr = "".join(stderr_lines)
+
+    return Result()
+
+
+def download_import(url, progress=None):
+    tool = find_ytdlp()
+    if not tool:
+        raise RuntimeError(YTDLP_MISSING)
+    import_id = uuid.uuid4().hex
+    folder = IMPORTS / import_id
+    folder.mkdir(parents=True, exist_ok=True)
+    try:
+        # --print da solo, su yt-dlp recente, attiva --simulate e non salva il file.
+        # Niente -S ext:mp4: su yt-dlp 2026.10.26 quel sort sceglie l'm3u8 "Untested"
+        # al posto degli stream HTTPS H.264+AAC. Il client web_embedded, nella stessa
+        # stabile, chiede un PO token e risponde 403 (yt-dlp#17989; la correzione è
+        # nel master del 14 nov 2026, non in una release stabile più nuova).
+        base = [
+            "--no-playlist",
+            "--newline",
+            "--no-mtime",
+            "--no-simulate",
+            "--ffmpeg-location",
+            os.path.dirname(find_ffmpeg()),
+            "-f",
+            "bv*[height<=1080][vcodec^=avc1][protocol^=https]+ba[acodec^=mp4a][protocol^=https]"
+            "/b[height<=1080][vcodec^=avc1][protocol^=https]"
+            "/bv*[height<=1080][vcodec^=avc1]+ba[acodec^=mp4a]"
+            "/b[height<=1080][vcodec^=avc1]/b[ext=mp4]/b",
+            "--merge-output-format",
+            "mp4",
+            "-o",
+            str(folder / "video.%(ext)s"),
+            "--print",
+            "after_move:%(title)s",
+        ]
+        result = None
+        # Il secondo tentativo con il client Android resta solo per YouTube.
+        # Gli altri link (Vimeo, Twitch, file mp4/mov/webm/m4v) usano lo stesso comando generico.
+        clients = ("default,-web_embedded", "android_vr") if is_youtube_host(url) else (None,)
+        for index, client in enumerate(clients):
+            if index:
+                clear_download_files(folder)
+            cmd = list(tool) + base
+            if client:
+                cmd += ["--extractor-args", "youtube:player_client=" + client]
+            cmd.append(url)
+            result = run_ytdlp(cmd, progress)
+            if result.returncode == 0:
+                break
+            if index == 0 and len(clients) > 1 and youtube_should_retry(result.stderr, result.stdout):
+                continue
+            raise RuntimeError(import_failure_message(result.stderr, result.stdout))
+        if result is None or result.returncode != 0:
+            raise RuntimeError(import_failure_message(
+                result.stderr if result else "",
+                result.stdout if result else "",
+            ))
+        try:
+            saved = settle_download(folder)
+        except RuntimeError:
+            raise RuntimeError("Non sono riuscito a scaricare questo link. yt-dlp non ha salvato il video.")
+        ensure_browser_mp4(saved)
+        lines = [
+            line.strip()
+            for line in (result.stdout or "").splitlines()
+            if line.strip() and not line.startswith("[")
+        ]
+        name = lines[-1] if lines else "Video importato"
+        name = re.sub(r"[\r\n\t]+", " ", name)[:180] or "Video importato"
+        (folder / "title.txt").write_text(name, encoding="utf-8")
+        return {"id": import_id, "name": name}
+    except Exception:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+
+
+def run_import(job_id, url):
+    with JOBS_LOCK:
+        job = JOBS[job_id]
+    try:
+        info = download_import(url, job)
+    except Exception as exc:
+        message = str(exc).strip() or "Non sono riuscito a scaricare questo link."
+        if "\n" in message or len(message) > 300:
+            message = "Non sono riuscito a scaricare questo link."
+        job["state"] = "error"
+        job["error"] = message
+        job["message"] = message
+        return
+    job["percent"] = 100
+    job["state"] = "done"
+    job["message"] = info["name"]
+    job["importId"] = info["id"]
+    job["importName"] = info["name"]
+    job["output"] = "/media/" + info["id"]
+
+
+def probe_duration(path):
+    result = subprocess.run(
+        [
+            find_ffprobe(),
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=nw=1:nk=1",
+            path,
+        ],
+        capture_output=True,
+        text=True,
+    )
+    try:
+        return float(result.stdout.strip())
+    except ValueError:
+        return None
+
+
+def has_audio(path):
+    result = subprocess.run(
+        [
+            find_ffprobe(),
+            "-v",
+            "error",
+            "-select_streams",
+            "a:0",
+            "-show_entries",
+            "stream=codec_type",
+            "-of",
+            "csv=p=0",
+            path,
+        ],
+        capture_output=True,
+        text=True,
+    )
+    return result.returncode == 0 and "audio" in result.stdout
+
+
+def output_duration(path, settings):
+    start = settings["trimStart"]
+    end = settings["trimEnd"]
+    if end is not None:
+        src = end - start
+    else:
+        full = probe_duration(path)
+        if full is None:
+            return None
+        src = max(0.0, full - start)
+    if src <= 0:
+        return None
+    return src / settings["speed"]
+
+
+def plan_segments(start, end, clip_len):
+    """Divide [start, end] in clip da clip_len secondi, senza un tetto sul numero.
+
+    clip_len None restituisce l'intero intervallo. Se la durata non è un multiplo
+    esatto, l'ultimo pezzo resta una clip più corta: non viene scartato.
+    """
+    start_ms = int(round(float(start) * 1000))
+    end_ms = int(round(float(end) * 1000))
+    if end_ms - start_ms < 200:
+        raise ValueError("Il ritaglio è troppo corto.")
+    if clip_len is None:
+        return [(start_ms / 1000.0, end_ms / 1000.0)]
+    clip_ms = int(clip_len) * 1000
+    if clip_ms not in (30000, 60000):
+        raise ValueError("Lunghezza clip non valida.")
+    if end_ms - start_ms <= clip_ms:
+        return [(start_ms / 1000.0, end_ms / 1000.0)]
+    segments = []
+    cursor = start_ms
+    while cursor < end_ms:
+        nxt = min(end_ms, cursor + clip_ms)
+        segments.append((cursor / 1000.0, nxt / 1000.0))
+        cursor = nxt
+    return segments
+
+
+def clip_output_name(output_name, index, count, variant):
+    stem = output_name[:-4] if str(output_name).lower().endswith(".mp4") else str(output_name)
+    width = max(2, len(str(count)))
+    return "{0}-clip-{1:0{2}d}-{3}.mp4".format(stem, index, width, variant)
+
+
+def social_variants(settings):
+    """Tre formati social, oppure solo la tela scelta in anteprima."""
+    if settings.get("exportScope") == "canvas":
+        width = settings.get("canvasW") or 0
+        height = settings.get("canvasH") or 0
+        if width and height:
+            return (("tela", width, height),)
+        fmt = settings.get("format") or "youtube"
+        preset = FORMATS.get(fmt, FORMATS["youtube"])
+        names = {"youtube": "youtube", "short": "verticale", "square": "quadrato", "classic": "classico"}
+        return ((names.get(fmt, fmt), preset[0], preset[1]),)
+    return (
+        ("youtube", 1920, 1080),
+        ("verticale", 1080, 1920),
+        ("quadrato", 1080, 1080),
+    )
+
+
+def grade_balance_filter(settings):
+    """Lift / gamma / gain e temperatura / tinta come colorbalance ffmpeg."""
+    lift = settings.get("gradeLift") or 0
+    gamma = settings.get("gradeGamma") or 0
+    gain = settings.get("gradeGain") or 0
+    temp = settings.get("gradeTemp") or 0
+    tint = settings.get("gradeTint") or 0
+    if all(abs(value) < 0.002 for value in (lift, gamma, gain, temp, tint)):
+        return None
+    rs = lift * 0.28 + temp * 0.14
+    gs = lift * 0.10 + gamma * 0.06 + tint * 0.10
+    bs = lift * 0.28 - temp * 0.14
+    rm = gamma * 0.22 + tint * 0.05
+    gm = gamma * 0.22 - tint * 0.08
+    bm = gamma * 0.22
+    rh = gain * 0.28 + temp * 0.10
+    gh = gain * 0.10 - tint * 0.06
+    bh = gain * 0.28 - temp * 0.10
+    return (
+        "colorbalance=rs={rs:.4f}:gs={gs:.4f}:bs={bs:.4f}:"
+        "rm={rm:.4f}:gm={gm:.4f}:bm={bm:.4f}:"
+        "rh={rh:.4f}:gh={gh:.4f}:bh={bh:.4f}"
+    ).format(rs=rs, gs=gs, bs=bs, rm=rm, gm=gm, bm=bm, rh=rh, gh=gh, bh=bh)
+
+
+def color_filters(settings):
+    saturation = 0.0 if settings["color"] == "bw" else settings["saturation"]
+    filters = [
+        "eq=brightness={brightness:.4f}:contrast={contrast:.4f}:saturation={saturation:.4f}".format(
+            brightness=settings["brightness"],
+            contrast=settings["contrast"],
+            saturation=saturation,
+        )
+    ]
+    if settings["color"] == "warm":
+        filters.append("colorbalance=rs=0.12:gs=0.03:bs=-0.14:rm=0.06:bm=-0.06")
+    elif settings["color"] == "cool":
+        filters.append("colorbalance=rs=-0.10:gs=0.02:bs=0.14:rm=-0.05:bm=0.06")
+    graded = grade_balance_filter(settings)
+    if graded:
+        filters.append(graded)
+    return filters
+
+
+def effect_filters(effects):
+    """Ogni effetto acceso aggiunge un filtro ffmpeg. Spenti: la lista resta vuota."""
+    filters = []
+    if effects.get("vignette"):
+        filters.append("vignette=angle=PI/4")
+    if effects.get("sharp"):
+        filters.append("unsharp=5:5:1.0:5:5:0.0")
+    if effects.get("grain"):
+        filters.append("noise=alls=8:allf=t+u")
+    if effects.get("glitch"):
+        filters.append("format=rgba,rgbashift=rh=4:bh=-4:gh=2:gv=-1,format=yuv420p")
+    if effects.get("cinema"):
+        filters.append("drawbox=x=0:y=0:w=iw:h=ih*0.12:color=black:t=fill")
+        filters.append("drawbox=x=0:y=ih*0.88:w=iw:h=ih*0.12:color=black:t=fill")
+    if effects.get("blur"):
+        filters.append("gblur=sigma=12")
+    return filters
+
+
+def fade_filters(settings, out_dur, warnings):
+    filters = []
+    fade_in = settings["fadeIn"]
+    fade_out = settings["fadeOut"]
+    flash = settings["effects"].get("flash")
+    limit = out_dur if out_dur and out_dur > 0 else None
+    if fade_in > 0:
+        duration = min(fade_in, limit) if limit else fade_in
+        filters.append("fade=t=in:st=0:d={:.3f}:color=black".format(duration))
+    elif flash:
+        # Lampo bianco solo se la dissolvenza in entrata dell'utente è zero.
+        duration = min(0.25, limit) if limit else 0.25
+        filters.append("fade=t=in:st=0:d={:.3f}:color=white".format(duration))
+    if fade_out > 0:
+        if not limit:
+            warnings.append("Dissolvenza in uscita saltata: durata del video sconosciuta.")
+        elif limit > 0.05:
+            duration = min(fade_out, limit)
+            start = max(0.0, limit - duration)
+            filters.append(
+                "fade=t=out:st={:.3f}:d={:.3f}:color=black".format(start, duration)
+            )
+    return filters
+
+
+def audio_chain(src, speed, volume, dst, pad_to=None, maintain_pitch=True):
+    bits = ["aformat=sample_rates=48000:channel_layouts=stereo"]
+    if abs(speed - 1) > 0.001:
+        if maintain_pitch:
+            bits.append("atempo={:.5f}".format(speed))
+        else:
+            bits.append("asetrate={:.3f}".format(48000 * speed))
+            bits.append("aresample=48000")
+    bits.append("volume={:.4f}".format(volume))
+    if pad_to:
+        bits.append("apad")
+        bits.append("atrim=0:{:.3f}".format(pad_to))
+    return "{0}{1}{2}".format(src, ",".join(bits), dst)
+
+
+def chain(src, filters, dst):
+    if not filters:
+        return "{0}null{1}".format(src, dst)
+    return "{0}{1}{2}".format(src, ",".join(filters), dst)
+
+
+def escape_filter(value):
+    return (
+        str(value)
+        .replace("\\", "\\\\")
+        .replace(":", "\\:")
+        .replace("'", r"\'")
+        .replace("%", "\\%")
+    )
+
+
+def fade_seconds(durations, crossfade):
+    """Durata reale della dissolvenza: non più del 45% del taglio più corto."""
+    if not durations or len(durations) < 2 or not crossfade or crossfade <= 0:
+        return 0.0
+    shortest = min(durations)
+    fade = min(float(crossfade), shortest * 0.45)
+    if fade < 0.05:
+        return 0.0
+    return fade
+
+
+def concat_head(count, game_audio, durations=None, crossfade=0.0):
+    """Unisce i tratti. Con crossfade > 0 usa una dissolvenza fra un taglio e il successivo."""
+    parts = []
+    video_labels = []
+    audio_labels = []
+    for index in range(count):
+        parts.append("[{0}:v]setpts=PTS-STARTPTS,setsar=1[cv{0}]".format(index))
+        video_labels.append("[cv{0}]".format(index))
+        if game_audio:
+            parts.append(
+                "[{0}:a]aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[ca{0}]".format(
+                    index
+                )
+            )
+            audio_labels.append("[ca{0}]".format(index))
+    fade = fade_seconds(durations, crossfade) if durations and len(durations) == count else 0.0
+    audio_label = None
+    if fade > 0:
+        label = video_labels[0]
+        acc = durations[0]
+        for index in range(1, count):
+            out = "[srcv]" if index == count - 1 else "[xf{0}]".format(index)
+            offset = max(0.0, acc - fade)
+            parts.append(
+                "{left}{right}xfade=transition=fade:duration={dur:.3f}:offset={offset:.3f}{out}".format(
+                    left=label,
+                    right=video_labels[index],
+                    dur=fade,
+                    offset=offset,
+                    out=out,
+                )
+            )
+            label = out
+            acc += durations[index] - fade
+        if game_audio:
+            alabel = audio_labels[0]
+            for index in range(1, count):
+                aout = "[srca]" if index == count - 1 else "[af{0}]".format(index)
+                parts.append(
+                    "{left}{right}acrossfade=d={dur:.3f}:c1=tri:c2=tri{out}".format(
+                        left=alabel, right=audio_labels[index], dur=fade, out=aout
+                    )
+                )
+                alabel = aout
+            audio_label = "[srca]"
+    else:
+        parts.append("{0}concat=n={1}:v=1:a=0[srcv]".format("".join(video_labels), count))
+        if game_audio:
+            parts.append("{0}concat=n={1}:v=0:a=1[srca]".format("".join(audio_labels), count))
+            audio_label = "[srca]"
+    return ";".join(parts), "[srcv]", audio_label
+
+
+def build_graph(
+    settings,
+    width,
+    height,
+    logo_index,
+    text_mode,
+    text_index,
+    music_index,
+    game_audio,
+    out_dur,
+    warnings,
+    video_src="[0:v]",
+    audio_src="[0:a]",
+    caption_layers=None,
+):
+    parts = []
+    src = video_src
+    if settings["hflip"]:
+        parts.append("{0}hflip[srcf]".format(src))
+        src = "[srcf]"
+    if settings["effects"].get("stabilize"):
+        parts.append("{0}deshake[stab]".format(src))
+        src = "[stab]"
+    fit = settings.get("fit") or ("blur" if settings["blurBg"] else "crop")
+    if fit == "blur":
+        parts.append("{0}split[bg][fg]".format(src))
+        parts.append(
+            "[bg]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},boxblur=24:2,setsar=1[bgb]".format(
+                w=width, h=height
+            )
+        )
+        parts.append(
+            "[fg]scale={w}:{h}:force_original_aspect_ratio=decrease,setsar=1[fgf]".format(
+                w=width, h=height
+            )
+        )
+        parts.append(
+            "[bgb][fgf]overlay=(main_w-overlay_w)/2:(main_h-overlay_h)/2:format=auto:shortest=1[base]"
+        )
+    elif fit == "color":
+        parts.append(
+            "{src}scale={w}:{h}:force_original_aspect_ratio=decrease,"
+            "pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=0x{color},setsar=1[base]".format(
+                src=src, w=width, h=height, color=settings.get("bgColor") or "111111"
+            )
+        )
+    else:
+        parts.append(
+            "{src}scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1[base]".format(
+                src=src, w=width, h=height
+            )
+        )
+
+    graded = []
+    graded.extend(color_filters(settings))
+    if abs(settings["speed"] - 1) > 0.001:
+        graded.append("setpts={0:.6f}*PTS".format(1.0 / settings["speed"]))
+    graded.extend(effect_filters(settings["effects"]))
+    parts.append(chain("[base]", graded, "[graded]"))
+    current = "[graded]"
+
+    if logo_index is not None:
+        logo_px = max(8, int(round(settings["logoW"] * width)))
+        logo_x = int(round(settings["logoX"] * width))
+        logo_y = int(round(settings["logoY"] * height))
+        parts.append("[{0}:v]scale={1}:-1,format=rgba[lg]".format(logo_index, logo_px))
+        parts.append(
+            "{current}[lg]overlay={x}:{y}:format=auto:shortest=1[withlogo]".format(
+                current=current, x=logo_x, y=logo_y
+            )
+        )
+        current = "[withlogo]"
+
+    if text_mode == "png":
+        parts.append("[{0}:v]format=rgba[tx]".format(text_index))
+        parts.append(
+            "{current}[tx]overlay=0:0:format=auto:shortest=1[withtext]".format(current=current)
+        )
+        current = "[withtext]"
+    elif text_mode == "drawtext":
+        font = find_font()
+        if not font:
+            raise RuntimeError("Non trovo Arial né Helvetica su questo Mac.")
+        font_px = max(12, int(round(settings["textSize"] * height)))
+        text_x = int(round(settings["textX"] * width))
+        text_y = int(round(settings["textY"] * height))
+        shadow = max(2, int(round(font_px * 0.06)))
+        parts.append(
+            "{current}drawtext=fontfile='{font}':textfile='{textfile}':expansion=none:"
+            "fontsize={size}:fontcolor=0x{color}:shadowcolor=black@0.8:shadowx={sx}:shadowy={sy}:"
+            "x={x}:y={y}[withtext]".format(
+                current=current,
+                font=escape_filter(font),
+                textfile="{TEXTFILE}",
+                size=font_px,
+                color=settings.get("textColor") or "ffffff",
+                sx=shadow,
+                sy=shadow,
+                x=text_x,
+                y=text_y,
+            )
+        )
+        current = "[withtext]"
+
+    for index, (input_index, cue_start, cue_end) in enumerate(caption_layers or []):
+        label = "[cap{0}]".format(index)
+        parts.append("[{0}:v]format=rgba[cpng{1}]".format(input_index, index))
+        parts.append(
+            "{current}[cpng{index}]overlay=0:0:format=auto:eof_action=pass:enable='between(t\\,{start:.3f}\\,{end:.3f})'{label}".format(
+                current=current,
+                index=index,
+                start=cue_start,
+                end=cue_end,
+                label=label,
+            )
+        )
+        current = label
+
+    tail = fade_filters(settings, out_dur, warnings)
+    tail.append("format=yuv420p")
+    tail.append("setsar=1")
+    parts.append(chain(current, tail, "[vout]"))
+
+    audio_out = mix_audio(parts, settings, music_index, game_audio, out_dur, warnings, audio_src)
+    return ";".join(parts), audio_out
+
+
+def mix_audio(parts, settings, music_index, game_audio, out_dur, warnings, audio_src):
+    """Mix relativo di gioco e musica. Il ducking, se c'è, sta prima del loudnorm."""
+    speed = settings["speed"]
+    hold_pitch = settings.get("maintainPitch", True)
+    if game_audio and music_index is not None:
+        parts.append(audio_chain(audio_src, speed, settings["gameVol"], "[ga]", maintain_pitch=hold_pitch))
+        parts.append(
+            audio_chain(
+                "[{0}:a]".format(music_index),
+                speed,
+                settings["musicVol"],
+                "[mu]",
+                maintain_pitch=hold_pitch,
+            )
+        )
+        game_label = "[ga]"
+        music_label = "[mu]"
+        if settings.get("duckMusic", True):
+            if ffmpeg_has_filter("sidechaincompress"):
+                parts.append("[ga]asplit=2[ga1][gasc]")
+                parts.append(
+                    "[mu][gasc]sidechaincompress=threshold=0.045:ratio=8:attack=12:"
+                    "release=300:makeup=1:knee=3:detection=rms:level_sc=1[ducked]"
+                )
+                game_label = "[ga1]"
+                music_label = "[ducked]"
+            else:
+                warnings.append("La musica non è stata abbassata sul gioco.")
+        parts.append(
+            "{game}{music}amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]".format(
+                game=game_label, music=music_label
+            )
+        )
+        return "[aout]"
+    if game_audio:
+        parts.append(audio_chain(audio_src, speed, settings["gameVol"], "[aout]", maintain_pitch=hold_pitch))
+        return "[aout]"
+    if music_index is not None:
+        parts.append(
+            audio_chain(
+                "[{0}:a]".format(music_index),
+                speed,
+                settings["musicVol"],
+                "[aout]",
+                pad_to=out_dur,
+                maintain_pitch=hold_pitch,
+            )
+        )
+        return "[aout]"
+    return None
+
+
+LOUD_TARGET_I = -14.0
+LOUD_TARGET_TP = -1.5
+LOUD_TARGET_LRA = 11.0
+LOUD_WARN = "Il volume non è stato normalizzato."
+
+
+def _loud_number(raw):
+    text = str(raw if raw is not None else "").strip()
+    if text in ("", "-inf", "inf", "+inf", "nan"):
+        return None
+    try:
+        value = float(text)
+    except ValueError:
+        return None
+    if value != value or value in (float("inf"), float("-inf")):
+        return None
+    return value
+
+
+def measure_loudnorm(ffmpeg, path):
+    """Primo passaggio: misura EBU R128. Il secondo passaggio applica i numeri."""
+    audio_filter = "loudnorm=I={i:.1f}:TP={tp:.1f}:LRA={lra:.1f}:print_format=json".format(
+        i=LOUD_TARGET_I, tp=LOUD_TARGET_TP, lra=LOUD_TARGET_LRA
+    )
+    proc = subprocess.run(
+        [
+            ffmpeg,
+            "-hide_banner",
+            "-nostats",
+            "-nostdin",
+            "-i",
+            str(path),
+            "-map",
+            "0:a:0",
+            "-af",
+            audio_filter,
+            "-f",
+            "null",
+            "-",
+        ],
+        capture_output=True,
+        text=True,
+        errors="replace",
+        timeout=900,
+    )
+    blob = proc.stderr or ""
+    payload = None
+    for candidate in re.finditer(r"\{[^{}]+\}", blob, re.S):
+        if '"input_i"' in candidate.group(0):
+            payload = candidate.group(0)
+    if not payload:
+        return None
+    try:
+        data = json.loads(payload)
+    except json.JSONDecodeError:
+        return None
+    measured = {
+        "I": _loud_number(data.get("input_i")),
+        "LRA": _loud_number(data.get("input_lra")),
+        "TP": _loud_number(data.get("input_tp")),
+        "thresh": _loud_number(data.get("input_thresh")),
+        "offset": _loud_number(data.get("target_offset")),
+    }
+    if any(measured[key] is None for key in ("I", "LRA", "TP", "thresh", "offset")):
+        return None
+    return measured
+
+
+def loudnorm_apply_filter(measured):
+    return (
+        "loudnorm=I={i:.1f}:TP={tp:.1f}:LRA={lra:.1f}:"
+        "measured_I={mi:.2f}:measured_LRA={mlra:.2f}:measured_TP={mtp:.2f}:"
+        "measured_thresh={th:.2f}:offset={off:.2f}:linear=true,aresample=48000"
+    ).format(
+        i=LOUD_TARGET_I,
+        tp=LOUD_TARGET_TP,
+        lra=LOUD_TARGET_LRA,
+        mi=measured["I"],
+        mlra=measured["LRA"],
+        mtp=measured["TP"],
+        th=measured["thresh"],
+        off=measured["offset"],
+    )
+
+
+def apply_youtube_loudnorm(ffmpeg, dest, warnings, measured=None):
+    """Porta il file vicino a −14 LUFS. Se fallisce, il file già scritto resta com'è."""
+    dest = Path(dest)
+    if not ffmpeg_has_filter("loudnorm"):
+        warnings.append(LOUD_WARN)
+        return False
+    if not dest.is_file() or not has_audio(str(dest)):
+        warnings.append(LOUD_WARN)
+        return False
+    try:
+        if measured is None:
+            measured = measure_loudnorm(ffmpeg, dest)
+    except (OSError, subprocess.TimeoutExpired):
+        warnings.append(LOUD_WARN)
+        return False
+    if not measured:
+        warnings.append(LOUD_WARN)
+        return False
+    tmp = dest.with_name(dest.stem + ".norm" + dest.suffix)
+    audio_args = ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"]
+    if dest.suffix.lower() == ".webm":
+        audio_args = ["-c:a", "libopus", "-b:a", "128k"]
+    cmd = [
+        ffmpeg,
+        "-y",
+        "-hide_banner",
+        "-nostdin",
+        "-i",
+        str(dest),
+        "-map",
+        "0:v:0",
+        "-map",
+        "0:a:0",
+        "-c:v",
+        "copy",
+        "-af",
+        loudnorm_apply_filter(measured),
+    ]
+    cmd.extend(audio_args)
+    cmd.append(str(tmp))
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=900,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        if tmp.is_file():
+            tmp.unlink()
+        warnings.append(LOUD_WARN)
+        return False
+    if proc.returncode != 0 or not tmp.is_file() or tmp.stat().st_size < 128:
+        if tmp.is_file():
+            tmp.unlink()
+        warnings.append(LOUD_WARN)
+        return False
+    tmp.replace(dest)
+    return True
+
+
+def write_png(path, width, height, rgba):
+    if len(rgba) != width * height * 4:
+        raise RuntimeError("Buffer del titolo di dimensione sbagliata.")
+
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+    stride = width * 4
+    raw = bytearray()
+    for y in range(height):
+        raw.append(0)
+        raw.extend(rgba[y * stride : (y + 1) * stride])
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(bytes(raw), 6)) + chunk(b"IEND", b"")
+    with open(path, "wb") as handle:
+        handle.write(png)
+
+
+def _framework(name):
+    return ctypes.CDLL("/System/Library/Frameworks/{0}.framework/{0}".format(name))
+
+
+def _symbol(libsys, name):
+    pointer = libsys.dlsym(ctypes.c_void_p(-2), name.encode("utf-8"))
+    if not pointer:
+        pointer = libsys.dlsym(ctypes.c_void_p(-2), ("_" + name).encode("utf-8"))
+    if not pointer:
+        raise RuntimeError("Simbolo mancante: " + name)
+    return pointer
+
+
+def render_shape_png(path, width, height, kind, x_frac, y_frac, w_frac, h_frac, color):
+    """Rettangolo o ellisse pieni, senza copiare codice esterno."""
+    rgb = clean_hex_color(color, "e6c27a")
+    red = int(rgb[0:2], 16)
+    green = int(rgb[2:4], 16)
+    blue = int(rgb[4:6], 16)
+    x0 = max(0, min(width - 1, int(round(x_frac * width))))
+    y0 = max(0, min(height - 1, int(round(y_frac * height))))
+    box_w = max(4, int(round(w_frac * width)))
+    box_h = max(4, int(round(h_frac * height)))
+    x1 = min(width, x0 + box_w)
+    y1 = min(height, y0 + box_h)
+    buf = bytearray(width * height * 4)
+    cx = (x0 + x1) / 2.0
+    cy = (y0 + y1) / 2.0
+    rx = max(1.0, (x1 - x0) / 2.0)
+    ry = max(1.0, (y1 - y0) / 2.0)
+    for y in range(y0, y1):
+        row = y * width
+        for x in range(x0, x1):
+            if kind == "ellipse":
+                nx = (x - cx) / rx
+                ny = (y - cy) / ry
+                if nx * nx + ny * ny > 1:
+                    continue
+            index = (row + x) * 4
+            buf[index] = red
+            buf[index + 1] = green
+            buf[index + 2] = blue
+            buf[index + 3] = 170
+    write_png(path, width, height, buf)
+
+
+def render_title_png(path, text, width, height, x_frac, y_frac, size_frac, color="#ffffff"):
+    """Disegna il titolo in Arial. Si usa se ffmpeg non ha drawtext."""
+    cf = _framework("CoreFoundation")
+    ct = _framework("CoreText")
+    cg = _framework("CoreGraphics")
+    libsys = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+    libsys.dlsym.restype = ctypes.c_void_p
+    libsys.dlsym.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+
+    void = ctypes.c_void_p
+    cf.CFStringCreateWithCString.restype = void
+    cf.CFStringCreateWithCString.argtypes = [void, ctypes.c_char_p, ctypes.c_uint32]
+    cf.CFAttributedStringCreate.restype = void
+    cf.CFAttributedStringCreate.argtypes = [void, void, void]
+    cf.CFDictionaryCreate.restype = void
+    cf.CFDictionaryCreate.argtypes = [
+        void,
+        ctypes.POINTER(void),
+        ctypes.POINTER(void),
+        ctypes.c_ssize_t,
+        void,
+        void,
+    ]
+    cf.CFRelease.argtypes = [void]
+    ct.CTFontCreateWithName.restype = void
+    ct.CTFontCreateWithName.argtypes = [void, ctypes.c_double, void]
+    ct.CTLineCreateWithAttributedString.restype = void
+    ct.CTLineCreateWithAttributedString.argtypes = [void]
+    ct.CTLineDraw.argtypes = [void, void]
+    ct.CTLineGetTypographicBounds.restype = ctypes.c_double
+    ct.CTLineGetTypographicBounds.argtypes = [
+        void,
+        ctypes.POINTER(ctypes.c_double),
+        ctypes.POINTER(ctypes.c_double),
+        ctypes.c_void_p,
+    ]
+    cg.CGColorSpaceCreateDeviceRGB.restype = void
+    cg.CGBitmapContextCreate.restype = void
+    cg.CGBitmapContextCreate.argtypes = [
+        void,
+        ctypes.c_size_t,
+        ctypes.c_size_t,
+        ctypes.c_size_t,
+        ctypes.c_size_t,
+        void,
+        ctypes.c_uint32,
+    ]
+    cg.CGColorCreateGenericRGB.restype = void
+    cg.CGColorCreateGenericRGB.argtypes = [ctypes.c_double, ctypes.c_double, ctypes.c_double, ctypes.c_double]
+    cg.CGContextSetTextPosition.argtypes = [void, ctypes.c_double, ctypes.c_double]
+    cg.CGContextFlush.argtypes = [void]
+    cg.CGContextRelease.argtypes = [void]
+    cg.CGColorSpaceRelease.argtypes = [void]
+
+    def cfstr(value):
+        made = cf.CFStringCreateWithCString(None, value.encode("utf-8"), 0x08000100)
+        if not made:
+            raise RuntimeError("Testo non codificabile.")
+        return made
+
+    font_name = cfstr("Arial")
+    font = ct.CTFontCreateWithName(font_name, float(max(12, int(round(size_frac * height)))), None)
+    cf.CFRelease(font_name)
+    if not font:
+        font_name = cfstr("Helvetica")
+        font = ct.CTFontCreateWithName(font_name, float(max(12, int(round(size_frac * height)))), None)
+        cf.CFRelease(font_name)
+    if not font:
+        raise RuntimeError("Non trovo il font Arial.")
+
+    font_px = max(12, int(round(size_frac * height)))
+    x = int(round(x_frac * width))
+    y_top = int(round(y_frac * height))
+    shadow_px = max(2, int(round(font_px * 0.06)))
+
+    font_key = ctypes.cast(_symbol(libsys, "kCTFontAttributeName"), ctypes.POINTER(void))[0]
+    color_key = ctypes.cast(_symbol(libsys, "kCTForegroundColorAttributeName"), ctypes.POINTER(void))[0]
+    key_cb = _symbol(libsys, "kCFTypeDictionaryKeyCallBacks")
+    val_cb = _symbol(libsys, "kCFTypeDictionaryValueCallBacks")
+
+    buf = ctypes.create_string_buffer(width * height * 4)
+    space = cg.CGColorSpaceCreateDeviceRGB()
+    info = 1 | (4 << 12)  # premultiplied last + byte order 32 big
+    ctx = cg.CGBitmapContextCreate(buf, width, height, 8, width * 4, space, info)
+    if not ctx:
+        raise RuntimeError("Impossibile disegnare il titolo.")
+
+    def paint(color, dx, baseline):
+        keys = (void * 2)(font_key, color_key)
+        vals = (void * 2)(font, color)
+        dct = cf.CFDictionaryCreate(None, keys, vals, 2, key_cb, val_cb)
+        raw_text = cfstr(text)
+        astr = cf.CFAttributedStringCreate(None, raw_text, dct)
+        line = ct.CTLineCreateWithAttributedString(astr)
+        ascent = ctypes.c_double()
+        ct.CTLineGetTypographicBounds(line, ctypes.byref(ascent), ctypes.byref(ctypes.c_double()), None)
+        cg.CGContextSetTextPosition(ctx, float(x + dx), float(baseline))
+        ct.CTLineDraw(line, ctx)
+        for item in (line, astr, raw_text, dct):
+            cf.CFRelease(item)
+        return ascent.value
+
+    ink = clean_hex_color(color, "ffffff")
+    white = cg.CGColorCreateGenericRGB(int(ink[0:2], 16) / 255.0, int(ink[2:4], 16) / 255.0, int(ink[4:6], 16) / 255.0, 1)
+    black = cg.CGColorCreateGenericRGB(0, 0, 0, 0.78)
+    # Misura l'ascent senza lasciare pixel: il tratto vero usa la stessa metrica.
+    ascent = paint(white, 1000000, 0) or font_px * 0.8
+    baseline = height - y_top - ascent
+    paint(black, shadow_px, baseline - shadow_px)
+    paint(white, 0, baseline)
+    cg.CGContextFlush(ctx)
+
+    raw = bytearray(buf.raw[: width * height * 4])
+    straight = bytearray(len(raw))
+    for index in range(0, len(raw), 4):
+        alpha = raw[index + 3]
+        if alpha == 0:
+            continue
+        if alpha == 255:
+            straight[index : index + 4] = raw[index : index + 4]
+        else:
+            straight[index] = min(255, raw[index] * 255 // alpha)
+            straight[index + 1] = min(255, raw[index + 1] * 255 // alpha)
+            straight[index + 2] = min(255, raw[index + 2] * 255 // alpha)
+            straight[index + 3] = alpha
+    cg.CGContextRelease(ctx)
+    cg.CGColorSpaceRelease(space)
+    cf.CFRelease(font)
+    cf.CFRelease(white)
+    cf.CFRelease(black)
+    write_png(path, width, height, straight)
+
+
+def field_item(form, name):
+    if name not in form:
+        return None
+    item = form[name]
+    if isinstance(item, list):
+        return item[0]
+    return item
+
+
+def save_upload(field, dest_dir, stem):
+    if field is None or not getattr(field, "filename", None):
+        return None
+    ext = os.path.splitext(os.path.basename(field.filename))[1].lower()
+    if not re.fullmatch(r"\.[a-z0-9]{1,5}", ext or ""):
+        ext = ""
+    dest = os.path.join(dest_dir, stem + ext)
+    with open(dest, "wb") as handle:
+        shutil.copyfileobj(field.file, handle)
+    return dest
+
+
+def encode_one(
+    ffmpeg,
+    video_path,
+    logo_path,
+    music_path,
+    settings,
+    width,
+    height,
+    dest,
+    out_dur,
+    game_audio,
+    text_mode,
+    text_png,
+    textfile,
+    warnings,
+    on_progress,
+    segments=None,
+    video_paths=None,
+    caption_specs=None,
+):
+    sources = video_paths or [video_path]
+    if not segments:
+        segments = [(settings["trimStart"], settings["trimEnd"], 0)]
+    cmd = [ffmpeg, "-hide_banner", "-y", "-nostdin"]
+    for start, end, source in (clip_parts(segment) for segment in segments):
+        path = sources[source] if 0 <= source < len(sources) and sources[source] else sources[0]
+        if start and start > 0:
+            cmd += ["-ss", "{:.3f}".format(start)]
+        if end is not None:
+            cmd += ["-to", "{:.3f}".format(end)]
+        cmd += ["-i", path]
+    count = len(segments)
+    next_index = count
+    logo_index = None
+    if logo_path:
+        logo_index = next_index
+        cmd += ["-loop", "1", "-framerate", "30", "-i", logo_path]
+        next_index += 1
+    text_index = None
+    if text_png:
+        text_index = next_index
+        cmd += ["-loop", "1", "-framerate", "30", "-i", text_png]
+        next_index += 1
+    caption_layers = []
+    for spec in caption_specs or []:
+        cmd += ["-loop", "1", "-framerate", "30", "-i", spec["path"]]
+        caption_layers.append((next_index, spec["start"], spec["end"]))
+        next_index += 1
+    music_index = None
+    if music_path:
+        music_index = next_index
+        cmd += ["-i", music_path]
+        next_index += 1
+
+    if count > 1:
+        durations = []
+        for start, end, _source in (clip_parts(segment) for segment in segments):
+            if end is None:
+                durations = None
+                break
+            durations.append(max(0.0, end - start))
+        head, video_src, linked_audio = concat_head(
+            count, game_audio, durations, settings.get("crossfade") or 0
+        )
+    else:
+        head, video_src, linked_audio = "", "[0:v]", "[0:a]"
+    graph, audio_out = build_graph(
+        settings,
+        width,
+        height,
+        logo_index,
+        text_mode,
+        text_index,
+        music_index,
+        game_audio,
+        out_dur,
+        warnings,
+        video_src,
+        linked_audio or "[0:a]",
+        caption_layers,
+    )
+    if head:
+        graph = head + ";" + graph
+    if text_mode == "drawtext" and textfile:
+        graph = graph.replace("{TEXTFILE}", escape_filter(textfile))
+
+    cmd += ["-filter_complex", graph, "-map", "[vout]"]
+    container = settings.get("container") or "mp4"
+    crf = QUALITY_CRF.get(settings.get("quality") or "high", "20")
+    if audio_out:
+        if container == "webm":
+            cmd += ["-map", audio_out, "-c:a", "libopus", "-b:a", "128k"]
+        else:
+            cmd += ["-map", audio_out, "-c:a", "aac", "-b:a", "192k"]
+    else:
+        cmd += ["-an"]
+    if out_dur:
+        cmd += ["-t", "{:.3f}".format(out_dur + 0.05)]
+    if container == "webm":
+        cmd += ["-c:v", "libvpx-vp9", "-b:v", "0", "-crf", crf, "-deadline", "realtime", "-cpu-used", "6", "-row-mt", "1"]
+    else:
+        cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", crf, "-pix_fmt", "yuv420p"]
+    cmd += [
+        "-movflags",
+        "+faststart",
+        "-shortest",
+        "-progress",
+        "pipe:1",
+        "-nostats",
+        str(dest),
+    ]
+
+    proc = subprocess.Popen(
+        cmd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        errors="replace",
+        bufsize=1,
+    )
+    err_box = []
+
+    def read_err():
+        err_box.append(proc.stderr.read() if proc.stderr else "")
+
+    err_thread = threading.Thread(target=read_err, daemon=True)
+    err_thread.start()
+    for line in proc.stdout or []:
+        line = line.strip()
+        fraction = 0.0
+        if line.startswith("out_time=") and "N/A" not in line and out_dur:
+            stamp = line.split("=", 1)[1]
+            try:
+                hh, mm, ss = stamp.split(":")
+                seconds = int(hh) * 3600 + int(mm) * 60 + float(ss)
+                fraction = max(0.0, min(1.0, seconds / out_dur))
+            except ValueError:
+                fraction = 0.0
+        if on_progress:
+            on_progress(fraction)
+    code = proc.wait()
+    err_thread.join(timeout=5)
+    err_text = err_box[0] if err_box else ""
+    if code != 0 or not dest.is_file() or dest.stat().st_size < 128:
+        if dest.is_file():
+            dest.unlink()
+        tail = "\n".join(err_text.strip().splitlines()[-12:])
+        raise RuntimeError("ffmpeg non è riuscito a esportare.\n" + tail)
+
+
+def run_export(job_id, video_paths, logo_path, music_path, settings, workdir):
+    job = JOBS[job_id]
+    warnings = []
+    if isinstance(video_paths, str):
+        video_paths = [video_paths]
+    try:
+        ffmpeg = find_ffmpeg()
+        EXPORTS.mkdir(parents=True, exist_ok=True)
+        video_path = video_paths[0]
+        if music_path and not os.path.isfile(music_path):
+            music_path = None
+            warnings.append("Musica predefinita non trovata, salto la musica.")
+        if logo_path and not os.path.isfile(logo_path):
+            logo_path = None
+            warnings.append("Logo non trovato, salto il logo.")
+
+        clip_len = settings["clipSeconds"]
+        if settings.get("clips"):
+            bounded = []
+            for clip in settings["clips"]:
+                start, end, source = clip_parts(clip)
+                if source >= len(video_paths) or not video_paths[source]:
+                    raise RuntimeError("Manca l'angolo {0}.".format(source + 1))
+                full = probe_duration(video_paths[source])
+                if full is not None:
+                    if start >= full - 0.01:
+                        continue
+                    end = min(end, full)
+                if end - start >= 0.05:
+                    bounded.append((start, end, source))
+            if not bounded:
+                raise RuntimeError("La timeline è vuota.")
+            groups = slice_sequence(bounded, clip_len, settings["speed"])
+        elif clip_len is None:
+            groups = [[(settings["trimStart"], settings["trimEnd"], 0)]]
+        else:
+            full = probe_duration(video_path)
+            if full is None:
+                raise RuntimeError("Non riesco a leggere la durata del video.")
+            range_start = settings["trimStart"]
+            range_end = full if settings["trimEnd"] is None else settings["trimEnd"]
+            if range_start >= full:
+                raise RuntimeError("L'inizio del ritaglio è oltre la fine del video.")
+            range_end = min(range_end, full)
+            groups = [[pair] for pair in plan_segments(range_start, range_end, clip_len)]
+        variants = social_variants(settings)
+        if settings.get("container") == "webm" and not ffmpeg_has_encoder("libvpx-vp9"):
+            warnings.append("WebM non è disponibile in questo ffmpeg: esporto MP4.")
+            settings = dict(settings)
+            settings["container"] = "mp4"
+        if not settings.get("includeAudio", True):
+            music_path = None
+        total = len(groups)
+        encodes = total * len(variants)
+
+        text = "" if settings.get("texts") else settings["text"]
+        textfile = None
+        drawtext = bool(text) and ffmpeg_has_filter("drawtext")
+        if text and drawtext:
+            textfile = os.path.join(workdir, "titolo.txt")
+            with open(textfile, "w", encoding="utf-8") as handle:
+                handle.write(text)
+        text_png_cache = {}
+
+        def text_for(width, height):
+            if not text:
+                return None, None
+            if drawtext:
+                return "drawtext", None
+            key = (width, height, settings.get("textColor"))
+            if key not in text_png_cache:
+                path = os.path.join(workdir, "titolo-{0}x{1}.png".format(width, height))
+                render_title_png(
+                    path,
+                    text,
+                    width,
+                    height,
+                    settings["textX"],
+                    settings["textY"],
+                    settings["textSize"],
+                    "#" + (settings.get("textColor") or "ffffff"),
+                )
+                text_png_cache[key] = path
+            return "png", text_png_cache[key]
+
+        caption_cache = {}
+
+        def caption_file(text, width, height):
+            key = (text, width, height)
+            if key not in caption_cache:
+                path = os.path.join(workdir, "cap-{0}.png".format(len(caption_cache)))
+                render_title_png(path, text, width, height, 0.08, 0.78, 0.045)
+                caption_cache[key] = path
+            return caption_cache[key]
+
+        overlay_cache = {}
+
+        def overlay_file(kind, item, width, height):
+            key = (kind, json.dumps(item, sort_keys=True), width, height)
+            if key not in overlay_cache:
+                path = os.path.join(workdir, "ov-{0}.png".format(len(overlay_cache)))
+                if kind == "text":
+                    render_title_png(
+                        path, item["text"], width, height, item["x"], item["y"], item["size"], "#" + item["color"]
+                    )
+                else:
+                    render_shape_png(
+                        path, width, height, item["kind"], item["x"], item["y"], item["w"], item["h"], item["color"]
+                    )
+                overlay_cache[key] = path
+            return overlay_cache[key]
+
+        outputs = []
+        completed = 0
+        window_cursor = 0.0
+        any_audio = False
+        for index, pieces in enumerate(groups, 1):
+            clip_settings = dict(settings)
+            clip_settings["trimStart"] = pieces[0][0]
+            clip_settings["trimEnd"] = pieces[0][1]
+            if len(pieces) == 1 and pieces[0][1] is None:
+                out_dur = output_duration(video_path, clip_settings)
+            else:
+                out_dur = pieces_output_duration(pieces, settings["speed"], video_path)
+            shrink = transition_shrink(pieces, settings.get("crossfade") or 0)
+            if out_dur and shrink:
+                out_dur = max(0.2, out_dur - shrink / (settings["speed"] or 1))
+            used_sources = {clip_parts(piece)[2] for piece in pieces}
+            game_audio = settings.get("includeAudio", True) and all(
+                has_audio(video_paths[source])
+                for source in used_sources
+                if source < len(video_paths) and video_paths[source]
+            )
+            any_audio = any_audio or game_audio
+            window_end = window_cursor + (out_dur or 0)
+            for variant, width, height in variants:
+                if clip_len is None:
+                    stem = settings["outputName"][:-4] if settings["outputName"].lower().endswith(".mp4") else settings["outputName"]
+                    name = "{0}-{1}.mp4".format(stem, variant)
+                else:
+                    name = clip_output_name(settings["outputName"], index, total, variant)
+                if settings.get("container") == "webm" and name.endswith(".mp4"):
+                    name = name[:-4] + ".webm"
+                dest = EXPORTS / name
+                text_mode, text_png = text_for(width, height)
+                caption_specs = []
+                speed = settings["speed"] or 1
+                for cue in settings.get("captions") or []:
+                    cue_start = cue["start"] / speed
+                    cue_end = cue["end"] / speed
+                    lo = max(cue_start, window_cursor)
+                    hi = min(cue_end, window_end)
+                    if hi - lo < 0.05 or len(caption_specs) >= 80:
+                        continue
+                    caption_specs.append(
+                        {
+                            "path": caption_file(cue["text"], width, height),
+                            "start": lo - window_cursor,
+                            "end": hi - window_cursor,
+                        }
+                    )
+                for kind, items in (("text", settings.get("texts") or []), ("shape", settings.get("shapes") or [])):
+                    for item in items:
+                        lo = max(item["start"] / speed, window_cursor)
+                        hi = min(item["end"] / speed, window_end)
+                        if hi - lo < 0.05 or len(caption_specs) >= 80:
+                            continue
+                        caption_specs.append(
+                            {
+                                "path": overlay_file(kind, item, width, height),
+                                "start": lo - window_cursor,
+                                "end": hi - window_cursor,
+                            }
+                        )
+                if clip_len is None:
+                    job["message"] = "Elaborazione in corso."
+                else:
+                    job["message"] = "Clip {0} di {1}".format(index, total)
+                job["output"] = str(EXPORTS.resolve())
+
+                def on_progress(fraction, clip_index=index, already=completed):
+                    fraction = max(0.0, min(1.0, fraction))
+                    overall = (already + fraction) / max(1, encodes)
+                    job["percent"] = max(0, min(99, int(overall * 100)))
+                    if clip_len is None:
+                        job["message"] = "Elaborazione in corso."
+                    else:
+                        job["message"] = "Clip {0} di {1}".format(clip_index, total)
+
+                try:
+                    encode_one(
+                        ffmpeg,
+                        video_path,
+                        logo_path,
+                        music_path,
+                        clip_settings,
+                        width,
+                        height,
+                        dest,
+                        out_dur,
+                        game_audio,
+                        text_mode,
+                        text_png,
+                        textfile,
+                        warnings,
+                        on_progress,
+                        pieces,
+                        video_paths,
+                        caption_specs,
+                    )
+                except RuntimeError as exc:
+                    if clip_len is None:
+                        raise
+                    raise RuntimeError(
+                        "Clip {0} di {1} ({2}): {3}".format(index, total, name, exc)
+                    )
+                if settings.get("youtubeLoud", True) and (game_audio or music_path):
+                    job["message"] = "Normalizzo il volume."
+                    try:
+                        apply_youtube_loudnorm(ffmpeg, dest, warnings)
+                    except Exception:
+                        warnings.append(LOUD_WARN)
+                outputs.append(str(dest))
+                completed += 1
+            window_cursor = window_end
+
+        if settings.get("includeAudio", True) and not any_audio and not music_path:
+            warnings.append("Il video non ha audio e non c'è musica: l'MP4 resta senza sonoro.")
+        stem = clean_name(settings["outputName"])[:-4]
+        if settings.get("captions"):
+            srt_path = EXPORTS / (stem + ".srt")
+            write_srt(srt_path, settings["captions"], settings["speed"])
+            outputs.append(str(srt_path))
+        if settings.get("markers"):
+            marker_path = EXPORTS / (stem + "-segni.txt")
+            write_markers(marker_path, settings["markers"], settings["speed"])
+            outputs.append(str(marker_path))
+
+        message = "Video pronti"
+        if warnings:
+            message += " " + " ".join(dict.fromkeys(warnings))
+        job["state"] = "done"
+        job["percent"] = 100
+        job["message"] = message
+        job["output"] = str(EXPORTS.resolve())
+        job["outputs"] = outputs
+    except Exception as exc:
+        job["state"] = "error"
+        job["error"] = str(exc)
+        job["message"] = "Errore"
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
+def ffmpeg_has_encoder(name):
+    try:
+        proc = subprocess.run(
+            [find_ffmpeg(), "-hide_banner", "-encoders"],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=15,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return name in (proc.stdout or "")
+
+
+def detect_scenes(path, threshold=0.35):
+    """Passaggio ffmpeg: tiene solo i fotogrammi in cui la scena cambia."""
+    ffmpeg = find_ffmpeg()
+    proc = subprocess.run(
+        [
+            ffmpeg,
+            "-hide_banner",
+            "-nostdin",
+            "-i",
+            path,
+            "-vf",
+            "select='gt(scene,{0:.2f})',metadata=print".format(threshold),
+            "-an",
+            "-f",
+            "null",
+            "-",
+        ],
+        capture_output=True,
+        text=True,
+        errors="replace",
+        timeout=240,
+    )
+    if proc.returncode not in (0, 255) and not (proc.stderr or ""):
+        raise RuntimeError("Non riesco a leggere i cambi scena.")
+    times = []
+    for line in (proc.stderr or "").splitlines():
+        match = re.search(r"pts_time:([0-9]+(?:\.[0-9]+)?)", line)
+        if not match:
+            continue
+        stamp = float(match.group(1))
+        if stamp < 0.15:
+            continue
+        if times and stamp - times[-1] < 0.35:
+            continue
+        times.append(round(stamp, 3))
+        if len(times) >= 60:
+            break
+    return times
+
+
+BEAT_MISSING = "Per i segni sul ritmo serve librosa. Nel Terminale: python3 -m pip install librosa"
+
+
+def detect_beats(path):
+    """Beat con librosa.beat.beat_track. Senza librosa il resto dell'app resta su."""
+    try:
+        import librosa
+    except ImportError:
+        raise RuntimeError(BEAT_MISSING)
+    TMP.mkdir(parents=True, exist_ok=True)
+    wav_dir = TMP / ("beatwav-" + uuid.uuid4().hex[:8])
+    wav_dir.mkdir(parents=True, exist_ok=True)
+    wav = str(wav_dir / "audio.wav")
+    try:
+        proc = subprocess.run(
+            [
+                find_ffmpeg(),
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-i",
+                str(path),
+                "-vn",
+                "-ac",
+                "1",
+                "-ar",
+                "22050",
+                "-t",
+                "600",
+                wav,
+            ],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=180,
+        )
+        if proc.returncode != 0 or not os.path.isfile(wav) or os.path.getsize(wav) < 128:
+            raise RuntimeError("Non riesco a leggere l'audio per il ritmo.")
+        try:
+            samples, rate = librosa.load(wav, sr=22050, mono=True)
+        except Exception:
+            raise RuntimeError("Non riesco a leggere l'audio per il ritmo.")
+    finally:
+        shutil.rmtree(wav_dir, ignore_errors=True)
+    if samples is None or len(samples) < int(rate // 2):
+        raise RuntimeError("L'audio è troppo corto per trovare il ritmo.")
+    try:
+        _tempo, frames = librosa.beat.beat_track(y=samples, sr=rate)
+        stamps = librosa.frames_to_time(frames, sr=rate)
+    except Exception:
+        raise RuntimeError("Non riesco a trovare il ritmo.")
+    times = []
+    previous = -1.0
+    for stamp in stamps:
+        value = float(stamp)
+        if value < 0.05 or value - previous < 0.12:
+            continue
+        times.append(round(value, 3))
+        previous = value
+        if len(times) >= 480:
+            break
+    full = probe_duration(path)
+    return times, bool(full and full > 600.5)
+
+
+SILENCE_MIN = 0.4
+SILENCE_PAD = 0.15
+SILENCE_NOISE = "-30dB"
+HOMEBREW_FFMPEG = "/opt/homebrew/bin/ffmpeg"
+SILENCE_FAIL = "Non riesco a misurare i tratti muti. Non ho cambiato la timeline."
+SILENCE_ALL = "Il montaggio risulta tutto muto. Non ho cambiato la timeline."
+SILENCE_NONE = "Non ho trovato tratti muti da togliere. La timeline è rimasta com'era."
+
+
+def silence_ffmpeg():
+    if os.path.isfile(HOMEBREW_FFMPEG) and os.access(HOMEBREW_FFMPEG, os.X_OK):
+        return HOMEBREW_FFMPEG
+    return find_ffmpeg()
+
+
+def parse_silence_log(log, duration):
+    """Legge silence_start e silence_end di ffmpeg. I tratti sotto 0,4 s restano fuori."""
+    spans = []
+    pending = None
+    for line in (log or "").splitlines():
+        start_match = re.search(r"silence_start:\s*(-?[0-9]+(?:\.[0-9]+)?)", line)
+        if start_match:
+            pending = max(0.0, float(start_match.group(1)))
+            continue
+        end_match = re.search(r"silence_end:\s*(-?[0-9]+(?:\.[0-9]+)?)", line)
+        if end_match is None or pending is None:
+            continue
+        stop = min(duration, max(0.0, float(end_match.group(1))))
+        if stop - pending >= SILENCE_MIN - 0.001:
+            spans.append((pending, stop))
+        pending = None
+    if pending is not None and duration - pending >= SILENCE_MIN - 0.001:
+        spans.append((pending, duration))
+    return spans
+
+
+def audible_spans(duration, silences):
+    spans = []
+    cursor = 0.0
+    for start, end in silences:
+        if start - cursor >= 0.05:
+            spans.append((cursor, start))
+        cursor = max(cursor, end)
+    if duration - cursor >= 0.05:
+        spans.append((cursor, duration))
+    return spans
+
+
+def expand_spans(spans, duration, pad):
+    merged = []
+    for start, end in spans:
+        start = max(0.0, start - pad)
+        end = min(duration, end + pad)
+        if end - start < 0.05:
+            continue
+        if merged and start <= merged[-1][1] + 0.02:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def ripple_silent_clips(clips, keeps):
+    ranges = []
+    cursor = 0.0
+    for clip in clips:
+        start, end, source = clip_parts(clip)
+        if end is None or end <= start:
+            raise RuntimeError(SILENCE_FAIL)
+        ranges.append((cursor, cursor + (end - start), start, source))
+        cursor += end - start
+    pieces = []
+    for lo, hi in keeps:
+        for c0, c1, src_in, source in ranges:
+            left = max(lo, c0)
+            right = min(hi, c1)
+            if right - left < 0.05:
+                continue
+            pieces.append(
+                (
+                    round(src_in + (left - c0), 3),
+                    round(src_in + (right - c0), 3),
+                    source,
+                )
+            )
+    return pieces, cursor
+
+
+def plan_silence_jumpcut(duration, silences, clips):
+    silences = [(start, end) for start, end in silences if end - start >= SILENCE_MIN - 0.001]
+    sound = audible_spans(duration, silences)
+    sound_total = sum(end - start for start, end in sound)
+    if sound_total < 0.2:
+        raise RuntimeError(SILENCE_ALL)
+    keeps = expand_spans(sound, duration, SILENCE_PAD)
+    pieces, original = ripple_silent_clips(clips, keeps)
+    kept = sum(end - start for start, end, _source in pieces)
+    if not pieces or kept < 0.2:
+        raise RuntimeError(SILENCE_ALL)
+    if original - kept < 0.05:
+        raise RuntimeError(SILENCE_NONE)
+    return pieces, keeps, round(original - kept, 3)
+
+
+def detect_silence_regions(path):
+    ffmpeg = silence_ffmpeg()
+    try:
+        proc = subprocess.run(
+            [
+                ffmpeg,
+                "-hide_banner",
+                "-nostdin",
+                "-i",
+                str(path),
+                "-af",
+                "silencedetect=noise={0}:d={1:.2f}".format(SILENCE_NOISE, SILENCE_MIN),
+                "-f",
+                "null",
+                "-",
+            ],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=180,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        raise RuntimeError(SILENCE_FAIL)
+    log = (proc.stderr or "") + "\n" + (proc.stdout or "")
+    if proc.returncode not in (0, 255) and "silence_" not in log:
+        raise RuntimeError(SILENCE_FAIL)
+    duration = probe_duration(path)
+    if not duration or duration < 0.2:
+        raise RuntimeError("Questo montaggio non ha abbastanza audio. Non ho cambiato la timeline.")
+    return parse_silence_log(log, duration), duration
+
+
+def jumpcut_silence(paths, clips, workdir):
+    """Toglie i tratti muti dell'audio di gioco della sequenza e accosta i pezzi."""
+    if not clips:
+        raise RuntimeError("La timeline è vuota. Non ho cambiato la timeline.")
+    timeline = 0.0
+    for clip in clips:
+        start, end, source = clip_parts(clip)
+        if end is None or end <= start:
+            raise RuntimeError(SILENCE_FAIL)
+        if source < 0 or source >= len(paths) or not paths[source] or not os.path.isfile(paths[source]):
+            raise RuntimeError("Manca un video della sequenza. Non ho cambiato la timeline.")
+        if not has_audio(paths[source]):
+            raise RuntimeError("Questo montaggio non ha audio da analizzare. Non ho cambiato la timeline.")
+        timeline += end - start
+    ffmpeg = silence_ffmpeg()
+    wav = os.path.join(workdir, "speech.wav")
+    try:
+        sequence_audio(ffmpeg, paths, clips, wav)
+    except (subprocess.CalledProcessError, OSError):
+        raise RuntimeError(SILENCE_FAIL)
+    if not os.path.isfile(wav) or os.path.getsize(wav) < 128:
+        raise RuntimeError(SILENCE_FAIL)
+    silences, wav_dur = detect_silence_regions(wav)
+    if abs(wav_dur - timeline) > 0.45:
+        raise RuntimeError(SILENCE_FAIL)
+    clamped = []
+    for start, end in silences:
+        start = max(0.0, min(timeline, start))
+        end = max(0.0, min(timeline, end))
+        if end - start >= SILENCE_MIN - 0.001:
+            clamped.append((start, end))
+    return plan_silence_jumpcut(timeline, clamped, clips)
+
+
+def transition_shrink(pieces, crossfade):
+    durations = []
+    for clip in pieces:
+        start, end, _source = clip_parts(clip)
+        if end is None:
+            return 0.0
+        durations.append(max(0.0, end - start))
+    fade = fade_seconds(durations, crossfade)
+    if fade <= 0:
+        return 0.0
+    return fade * (len(durations) - 1)
+
+
+def write_markers(path, markers, speed):
+    speed = float(speed or 1)
+    lines = ["tempo\tnome"]
+    for marker in markers:
+        stamp = marker["time"] / speed
+        lines.append("{0}\t{1}".format(srt_stamp(stamp).replace(",", "."), marker["name"]))
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write("\n".join(lines) + "\n")
+
+
+def srt_stamp(seconds):
+    milliseconds = max(0, int(round(float(seconds) * 1000)))
+    hours, milliseconds = divmod(milliseconds, 3600000)
+    minutes, milliseconds = divmod(milliseconds, 60000)
+    secs, milliseconds = divmod(milliseconds, 1000)
+    return "{:02d}:{:02d}:{:02d},{:03d}".format(hours, minutes, secs, milliseconds)
+
+
+def write_srt(path, cues, speed):
+    speed = float(speed or 1)
+    lines = []
+    index = 1
+    for cue in cues:
+        start = cue["start"] / speed
+        end = cue["end"] / speed
+        if end - start < 0.05:
+            continue
+        lines.append(str(index))
+        lines.append("{0} --> {1}".format(srt_stamp(start), srt_stamp(end)))
+        lines.append(cue["text"])
+        lines.append("")
+        index += 1
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write("\n".join(lines))
+
+
+def xml_escape(text):
+    return (
+        str(text)
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
+    )
+
+
+def path_to_url(path):
+    return "file://localhost" + urllib.parse.quote(os.path.abspath(path), safe="/")
+
+
+def write_xmeml(dest, title, clips, sources, speed):
+    """XML FCP7, lo stesso che aprono Premiere Pro e DaVinci Resolve."""
+    fps = 30
+    sequence = title
+    if abs(float(speed or 1) - 1) > 0.001:
+        sequence += " {0:.2f}x".format(speed)
+    cursor = 0.0
+    file_ids = {}
+    body = []
+    audio = []
+    for ordinal, clip in enumerate(clips, 1):
+        start, end, source = clip_parts(clip)
+        if end is None or source >= len(sources) or not sources[source]:
+            continue
+        path = os.path.abspath(sources[source])
+        seen = path in file_ids
+        if path not in file_ids:
+            file_ids[path] = "file-{0}".format(len(file_ids) + 1)
+        file_id = file_ids[path]
+        seq_in = int(round(cursor * fps))
+        seq_out = int(round((cursor + (end - start)) * fps))
+        src_in = int(round(start * fps))
+        src_out = int(round(end * fps))
+        src_dur = int(round((probe_duration(path) or end) * fps))
+        cursor += end - start
+        if seen:
+            file_xml = '<file id="{0}"/>'.format(file_id)
+        else:
+            file_xml = (
+                '<file id="{id}"><name>{name}</name><pathurl>{url}</pathurl>'
+                "<rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>"
+                "<duration>{dur}</duration></file>"
+            ).format(
+                id=file_id,
+                name=xml_escape(os.path.basename(path)),
+                url=xml_escape(path_to_url(path)),
+                dur=src_dur,
+            )
+        clip_xml = (
+            '<clipitem id="clip-{n}"><name>{name}</name><duration>{src_dur}</duration>'
+            "<rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>"
+            "<start>{seq_in}</start><end>{seq_out}</end><in>{src_in}</in><out>{src_out}</out>"
+            "{file}</clipitem>"
+        ).format(
+            n=ordinal,
+            name=xml_escape("Angolo {0}".format(source + 1)),
+            src_dur=src_dur,
+            seq_in=seq_in,
+            seq_out=seq_out,
+            src_in=src_in,
+            src_out=src_out,
+            file=file_xml,
+        )
+        body.append(clip_xml)
+        audio.append(
+            (
+                '<clipitem id="audio-{n}"><name>{name}</name><duration>{src_dur}</duration>'
+                "<rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate>"
+                "<start>{seq_in}</start><end>{seq_out}</end><in>{src_in}</in><out>{src_out}</out>"
+                '<file id="{file_id}"/>'
+                "<sourcetrack><mediatype>audio</mediatype><trackindex>1</trackindex></sourcetrack>"
+                "</clipitem>"
+            ).format(
+                n=ordinal,
+                name=xml_escape(os.path.basename(path)),
+                src_dur=src_dur,
+                seq_in=seq_in,
+                seq_out=seq_out,
+                src_in=src_in,
+                src_out=src_out,
+                file_id=file_id,
+            )
+        )
+    total = int(round(cursor * fps))
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n'
+        '<xmeml version="4"><sequence><name>{name}</name><duration>{total}</duration>'
+        "<rate><timebase>30</timebase><ntsc>FALSE</ntsc></rate><media><video><track>{video}</track></video>"
+        "<audio><track>{audio}</track></audio></media></sequence></xmeml>\n"
+    ).format(
+        name=xml_escape(sequence),
+        total=total,
+        video="".join(body),
+        audio="".join(audio),
+    )
+    with open(dest, "w", encoding="utf-8") as handle:
+        handle.write(xml)
+
+
+def otio_rational(value, rate):
+    return {"OTIO_SCHEMA": "RationalTime.1", "rate": float(rate), "value": float(value)}
+
+
+def otio_time_range(start, duration, rate):
+    return {
+        "OTIO_SCHEMA": "TimeRange.1",
+        "duration": otio_rational(duration, rate),
+        "start_time": otio_rational(start, rate),
+    }
+
+
+def write_otio(dest, title, clips, sources, speed):
+    """Timeline OpenTimelineIO in JSON, senza dipendenze esterne."""
+    fps = 30.0
+    sequence = title
+    if abs(float(speed or 1) - 1) > 0.001:
+        sequence += " {0:.2f}x".format(speed)
+    children = []
+    for ordinal, clip in enumerate(clips, 1):
+        start, end, source = clip_parts(clip)
+        if end is None or source >= len(sources) or not sources[source]:
+            continue
+        path = os.path.abspath(sources[source])
+        full = probe_duration(path) or end
+        children.append(
+            {
+                "OTIO_SCHEMA": "Clip.2",
+                "name": "Angolo {0}".format(source + 1),
+                "source_range": otio_time_range(start, end - start, fps),
+                "media_reference": {
+                    "OTIO_SCHEMA": "ExternalReference.1",
+                    "target_url": path_to_url(path),
+                    "available_range": otio_time_range(0, full, fps),
+                },
+                "metadata": {"vicecut": {"ordinal": ordinal, "basename": os.path.basename(path)}},
+            }
+        )
+    if not children:
+        raise ValueError("La sequenza non ha clip da esportare.")
+    timeline = {
+        "OTIO_SCHEMA": "Timeline.1",
+        "name": sequence,
+        "metadata": {"vicecut": {"rate": fps, "speed": float(speed or 1)}},
+        "tracks": {
+            "OTIO_SCHEMA": "Stack.1",
+            "name": "tracks",
+            "children": [
+                {
+                    "OTIO_SCHEMA": "Track.1",
+                    "kind": "Video",
+                    "name": "V1",
+                    "children": children,
+                }
+            ],
+        },
+    }
+    with open(dest, "w", encoding="utf-8") as handle:
+        json.dump(timeline, handle, indent=2)
+        handle.write("\n")
+
+
+def edl_timecode(seconds, fps):
+    fps = int(fps) if fps else 30
+    total_frames = int(round(max(0.0, float(seconds)) * fps))
+    frames = total_frames % fps
+    total_seconds = total_frames // fps
+    hours = total_seconds // 3600
+    minutes = (total_seconds % 3600) // 60
+    secs = total_seconds % 60
+    return "{0:02d}:{1:02d}:{2:02d}:{3:02d}".format(hours, minutes, secs, frames)
+
+
+def write_edl(dest, title, clips, sources, speed):
+    """EDL CMX 3600, 30 fps non-drop come l'XML FCP7."""
+    fps = 30
+    sequence = title
+    if abs(float(speed or 1) - 1) > 0.001:
+        sequence += " {0:.2f}x".format(speed)
+    lines = ["TITLE: {0}".format(sequence), "FCM: NON-DROP FRAME", ""]
+    rec_cursor = 0.0
+    index = 0
+    for clip in clips:
+        start, end, source = clip_parts(clip)
+        if end is None or source >= len(sources) or not sources[source]:
+            continue
+        path = os.path.abspath(sources[source])
+        index += 1
+        dur = end - start
+        src_in = edl_timecode(start, fps)
+        src_out = edl_timecode(end, fps)
+        rec_in = edl_timecode(rec_cursor, fps)
+        rec_out = edl_timecode(rec_cursor + dur, fps)
+        reel = os.path.basename(path)[:8].ljust(8)
+        lines.append(
+            "{0:03d}  {1} V     C        {2} {3} {4} {5}".format(
+                index, reel, src_in, src_out, rec_in, rec_out
+            )
+        )
+        lines.append("* FROM CLIP NAME: {0}".format(os.path.basename(path)))
+        lines.append("* SOURCE FILE: {0}".format(path))
+        lines.append("")
+        rec_cursor += dur
+    if index == 0:
+        raise ValueError("La sequenza non ha clip da esportare.")
+    with open(dest, "w", encoding="utf-8") as handle:
+        handle.write("\n".join(lines))
+
+
+def local_path_from_url(url):
+    text = urllib.parse.unquote(url or "")
+    if text.startswith("file://localhost"):
+        return text[len("file://localhost") :]
+    if text.startswith("file://"):
+        return text[len("file://") :]
+    return text
+
+
+def parse_xmeml(path):
+    import xml.etree.ElementTree as ET
+
+    root = ET.parse(path).getroot()
+    sequence = root.find(".//sequence")
+    if sequence is None:
+        raise ValueError("Questo XML non contiene una sequenza.")
+    rate = sequence.findtext("./rate/timebase")
+    try:
+        fps = float(rate) if rate else 30.0
+    except ValueError:
+        fps = 30.0
+    known = {}
+    for node in root.iter("file"):
+        file_id = node.get("id")
+        url = node.findtext("pathurl")
+        if file_id and url:
+            known[file_id] = local_path_from_url(url)
+    files = []
+    index = {}
+    clips = []
+    for item in sequence.findall("./media/video/track/clipitem"):
+        file_el = item.find("./file")
+        if file_el is None:
+            continue
+        local = local_path_from_url(file_el.findtext("pathurl") or "")
+        if not local:
+            local = known.get(file_el.get("id") or "", "")
+        if not local or not os.path.isfile(local):
+            raise ValueError("Non trovo il file citato nell'XML: " + (local or "senza percorso"))
+        if local not in index:
+            index[local] = len(files)
+            files.append(local)
+        try:
+            src_in = float(item.findtext("in") or 0) / fps
+            src_out = float(item.findtext("out") or 0) / fps
+        except ValueError:
+            raise ValueError("Tempi dell'XML non validi.")
+        if src_out - src_in < 0.05:
+            continue
+        clips.append((src_in, src_out, index[local]))
+    if not clips:
+        raise ValueError("La sequenza XML non ha clip video.")
+    return files, clips
+
+
+def publish_sources(paths, folder):
+    folder.mkdir(parents=True, exist_ok=True)
+    published = []
+    for index, path in enumerate(paths):
+        if not path:
+            published.append(None)
+            continue
+        ext = os.path.splitext(path)[1].lower()
+        if not re.fullmatch(r"\.[a-z0-9]{1,5}", ext or ""):
+            ext = ".mp4"
+        dest = folder / "angolo-{0}{1}".format(index + 1, ext)
+        if dest.exists() or dest.is_symlink():
+            dest.unlink()
+        try:
+            os.link(path, dest)
+        except OSError:
+            shutil.copy2(path, dest)
+        published.append(str(dest))
+    return published
+
+
+def adopt_source(path):
+    IMPORTS.mkdir(parents=True, exist_ok=True)
+    folder = IMPORTS / uuid.uuid4().hex
+    folder.mkdir()
+    os.symlink(os.path.abspath(path), folder / "video.mp4")
+    return folder.name
+
+
+def ensure_transcriber():
+    binary = ROOT / "helpers" / "ViceTranscribe.app" / "Contents" / "MacOS" / "transcribe"
+    source = ROOT / "helpers" / "transcribe.swift"
+    if binary.is_file() and binary.stat().st_mtime >= source.stat().st_mtime:
+        return str(binary)
+    binary.parent.mkdir(parents=True, exist_ok=True)
+    result = subprocess.run(
+        ["xcrun", "swiftc", "-O", "-o", str(binary), str(source)],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0 or not binary.is_file():
+        tail = "\n".join((result.stderr or result.stdout or "").strip().splitlines()[-8:])
+        raise RuntimeError("Non riesco a preparare i sottotitoli.\n" + tail)
+    sign_transcriber(binary)
+    return str(binary)
+
+
+def sign_transcriber(binary):
+    app = str(binary.parents[2])
+    signed = subprocess.run(["codesign", "--verify", app], capture_output=True)
+    if signed.returncode == 0:
+        return
+    subprocess.run(["codesign", "-s", "-", "--force", app], check=False)
+
+
+def transcribe_wav(wav_path, offset):
+    binary = ensure_transcriber()
+    app = str(Path(binary).parents[2])
+    out_path = wav_path + ".json"
+    err_path = out_path + ".err"
+    for path in (out_path, err_path):
+        if os.path.isfile(path):
+            os.remove(path)
+    proc = subprocess.run(
+        ["open", "-n", "-W", "-a", app, "--args", wav_path, "it-IT", out_path],
+        capture_output=True,
+        text=True,
+        timeout=100,
+    )
+    if not os.path.isfile(out_path):
+        if os.path.isfile(err_path):
+            with open(err_path, encoding="utf-8") as handle:
+                message = handle.read().strip()
+            raise RuntimeError(message or "Sottotitoli non riusciti.")
+        lines = (proc.stderr or proc.stdout or "").strip().splitlines()
+        if proc.returncode:
+            lines.append("Riconoscimento vocale interrotto (codice {0}).".format(proc.returncode))
+        raise RuntimeError(lines[-1] if lines else "Sottotitoli non riusciti.")
+    try:
+        with open(out_path, encoding="utf-8") as handle:
+            cues = json.loads(handle.read() or "[]")
+    except json.JSONDecodeError:
+        raise RuntimeError("Risposta dei sottotitoli non valida.")
+    shifted = []
+    for cue in cues:
+        text = str(cue.get("text") or "").strip()
+        if not text:
+            continue
+        shifted.append(
+            {
+                "start": round(float(cue["start"]) + offset, 3),
+                "end": round(float(cue["end"]) + offset, 3),
+                "text": text[:180],
+            }
+        )
+    return shifted
+
+
+def sequence_audio(ffmpeg, paths, clips, dest):
+    pieces = [clip_parts(clip) for clip in clips]
+    cmd = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error"]
+    if len(pieces) == 1:
+        start, end, source = pieces[0]
+        if start > 0:
+            cmd += ["-ss", "{:.3f}".format(start)]
+        if end is not None:
+            cmd += ["-to", "{:.3f}".format(end)]
+        cmd += ["-i", paths[source], "-vn", "-ac", "1", "-ar", "16000", dest]
+        subprocess.check_call(cmd)
+        return
+    for start, end, source in pieces:
+        if start > 0:
+            cmd += ["-ss", "{:.3f}".format(start)]
+        if end is not None:
+            cmd += ["-to", "{:.3f}".format(end)]
+        cmd += ["-i", paths[source]]
+    filters = []
+    labels = []
+    for index in range(len(pieces)):
+        filters.append(
+            "[{0}:a]aformat=sample_rates=16000:channel_layouts=mono,asetpts=PTS-STARTPTS[a{0}]".format(index)
+        )
+        labels.append("[a{0}]".format(index))
+    filters.append("{0}concat=n={1}:v=0:a=1[aout]".format("".join(labels), len(pieces)))
+    cmd += ["-filter_complex", ";".join(filters), "-map", "[aout]", dest]
+    subprocess.check_call(cmd)
+
+
+def transcribe_sequence(paths, clips, workdir):
+    ffmpeg = find_ffmpeg()
+    wav = os.path.join(workdir, "speech.wav")
+    try:
+        sequence_audio(ffmpeg, paths, clips, wav)
+    except subprocess.CalledProcessError:
+        raise RuntimeError("Non riesco a leggere l'audio di questa sequenza.")
+    duration = probe_duration(wav) or 0
+    if duration < 0.3:
+        raise RuntimeError("Questo montaggio non ha abbastanza audio da trascrivere.")
+    cues = []
+    cursor = 0.0
+    index = 0
+    while cursor < duration - 0.1:
+        end = min(duration, cursor + 45.0)
+        chunk = os.path.join(workdir, "chunk-{0}.wav".format(index))
+        subprocess.check_call(
+            [
+                ffmpeg,
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-ss",
+                "{:.3f}".format(cursor),
+                "-to",
+                "{:.3f}".format(end),
+                "-i",
+                wav,
+                "-c",
+                "copy",
+                chunk,
+            ]
+        )
+        cues.extend(transcribe_wav(chunk, cursor))
+        cursor = end
+        index += 1
+    if not cues:
+        raise RuntimeError("Non ho sentito parole da scrivere.")
+    return cues
+
+
+WHISPER_HINT = (
+    "Whisper locale non trovato. Nel Terminale: brew install whisper-cpp\n"
+    "Poi scarica un modello, ad esempio:\n"
+    "curl -L -o ~/ggml-base.bin "
+    "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin\n"
+    "Imposta WHISPER_MODEL sul percorso del file .bin."
+)
+
+
+def find_whisper_cli():
+    names = (
+        "whisper-cli",
+        "whisper-cpp",
+        "whisper",
+        "main",
+    )
+    extra = (
+        "/opt/homebrew/bin/whisper-cli",
+        "/opt/homebrew/bin/whisper-cpp",
+        "/opt/homebrew/bin/whisper",
+        "/usr/local/bin/whisper-cli",
+        "/usr/local/bin/whisper-cpp",
+    )
+    seen = set()
+    for name in names:
+        found = shutil.which(name)
+        if found:
+            seen.add(found)
+    for path in extra:
+        if os.path.isfile(path) and os.access(path, os.X_OK):
+            seen.add(path)
+    for path in sorted(seen):
+        base = os.path.basename(path)
+        if base == "main" and "whisper" not in path.lower():
+            continue
+        return path
+    return None
+
+
+def find_whisper_model():
+    env = os.environ.get("WHISPER_MODEL", "").strip()
+    if env and os.path.isfile(env):
+        return env
+    home = Path.home()
+    candidates = [
+        home / "ggml-base.bin",
+        home / "models" / "ggml-base.bin",
+        "/opt/homebrew/share/whisper-cpp/models/ggml-base.bin",
+        "/opt/homebrew/share/whisper/models/ggml-base.bin",
+        "/usr/local/share/whisper-cpp/models/ggml-base.bin",
+    ]
+    for path in candidates:
+        if path.is_file():
+            return str(path)
+    return None
+
+
+def whisper_available():
+    cli = find_whisper_cli()
+    model = find_whisper_model() if cli else None
+    return bool(cli and model)
+
+
+def parse_whisper_json_payload(data):
+    if isinstance(data, dict):
+        if "segments" in data and isinstance(data["segments"], list):
+            return data["segments"]
+        if "transcription" in data and isinstance(data["transcription"], list):
+            return data["transcription"]
+    if isinstance(data, list):
+        return data
+    return []
+
+
+def segments_to_cues(segments, offset):
+    cues = []
+    for seg in segments:
+        if not isinstance(seg, dict):
+            continue
+        text = str(seg.get("text") or "").strip()
+        if not text:
+            continue
+        try:
+            start = float(seg.get("start", seg.get("offsets", {}).get("from", 0)) or 0)
+            end = float(seg.get("end", seg.get("offsets", {}).get("to", start)) or start)
+        except (TypeError, ValueError):
+            continue
+        if end - start < 0.05:
+            end = start + 0.35
+        cues.append(
+            {
+                "start": round(start + offset, 3),
+                "end": round(end + offset, 3),
+                "text": text[:180],
+            }
+        )
+    return cues
+
+
+def transcribe_whisper_wav(wav_path, offset, workdir):
+    binary = find_whisper_cli()
+    model = find_whisper_model()
+    if not binary or not model:
+        raise RuntimeError(WHISPER_HINT)
+    base = os.path.join(workdir, "whisper-{0}".format(uuid.uuid4().hex[:10]))
+    out_prefix = base
+    json_path = base + ".json"
+    cmd = [
+        binary,
+        "-m",
+        model,
+        "-f",
+        wav_path,
+        "-l",
+        "it",
+        "-oj",
+        "-of",
+        out_prefix,
+    ]
+    if os.path.basename(binary) == "whisper":
+        cmd = [
+            binary,
+            wav_path,
+            "--model",
+            os.path.basename(model).replace("ggml-", "").replace(".bin", ""),
+            "--model_dir",
+            os.path.dirname(model) or ".",
+            "--language",
+            "Italian",
+            "--output_format",
+            "json",
+            "--output_dir",
+            workdir,
+        ]
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    if not os.path.isfile(json_path):
+        alt = os.path.join(workdir, os.path.splitext(os.path.basename(wav_path))[0] + ".json")
+        if os.path.isfile(alt):
+            json_path = alt
+        else:
+            for name in os.listdir(workdir):
+                if name.endswith(".json") and "whisper" in name:
+                    json_path = os.path.join(workdir, name)
+                    break
+    if not os.path.isfile(json_path):
+        tail = "\n".join((result.stderr or result.stdout or "").strip().splitlines()[-10:])
+        raise RuntimeError(tail or WHISPER_HINT)
+    try:
+        with open(json_path, encoding="utf-8") as handle:
+            raw = json.load(handle)
+    except json.JSONDecodeError:
+        raise RuntimeError("Whisper ha scritto un JSON non valido.")
+    cues = segments_to_cues(parse_whisper_json_payload(raw), offset)
+    if not cues:
+        raise RuntimeError("Whisper non ha trovato parole in questo tratto.")
+    return cues
+
+
+def transcribe_sequence_whisper(paths, clips, workdir):
+    ffmpeg = find_ffmpeg()
+    wav = os.path.join(workdir, "speech.wav")
+    try:
+        sequence_audio(ffmpeg, paths, clips, wav)
+    except subprocess.CalledProcessError:
+        raise RuntimeError("Non riesco a leggere l'audio di questa sequenza.")
+    duration = probe_duration(wav) or 0
+    if duration < 0.3:
+        raise RuntimeError("Questo montaggio non ha abbastanza audio da trascrivere.")
+    if not find_whisper_cli() or not find_whisper_model():
+        raise RuntimeError(WHISPER_HINT)
+    cues = []
+    cursor = 0.0
+    index = 0
+    while cursor < duration - 0.1:
+        end = min(duration, cursor + 55.0)
+        chunk = os.path.join(workdir, "wchunk-{0}.wav".format(index))
+        subprocess.check_call(
+            [
+                ffmpeg,
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-ss",
+                "{:.3f}".format(cursor),
+                "-to",
+                "{:.3f}".format(end),
+                "-i",
+                wav,
+                "-c",
+                "copy",
+                chunk,
+            ]
+        )
+        cues.extend(transcribe_whisper_wav(chunk, cursor, workdir))
+        cursor = end
+        index += 1
+    if not cues:
+        raise RuntimeError("Whisper non ha sentito parole da scrivere.")
+    return cues
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"
+
+    def log_message(self, fmt, *args):
+        sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
+
+    def send_json(self, code, payload):
+        data = json.dumps(payload).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        path = self.path.split("?", 1)[0]
+        if path in ("/", "/index.html"):
+            data = (ROOT / "index.html").read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if path == "/api/recent":
+            recent = latest_import()
+            if not recent:
+                self.send_json(200, {"found": False})
+                return
+            self.send_json(200, {"found": True, "id": recent["id"], "name": recent["name"], "media": recent["media"]})
+            return
+        if path == "/api/defaults":
+            try:
+                ffmpeg = find_ffmpeg()
+            except RuntimeError as exc:
+                self.send_json(200, {"error": str(exc), "logo": False, "music": False})
+                return
+            self.send_json(
+                200,
+                {
+                    "logo": os.path.isfile(DEFAULT_LOGO),
+                    "logoName": os.path.basename(DEFAULT_LOGO),
+                    "music": os.path.isfile(DEFAULT_MUSIC),
+                    "musicName": os.path.basename(DEFAULT_MUSIC),
+                    "ffmpeg": ffmpeg,
+                    "drawtext": ffmpeg_has_filter("drawtext"),
+                    "ytdlp": bool(find_ytdlp()),
+                    "whisper": whisper_available(),
+                    "whisperHint": WHISPER_HINT.split("\n")[0],
+                },
+            )
+            return
+        if path == "/default-logo":
+            self.send_known(DEFAULT_LOGO, "image/png")
+            return
+        if path == "/default-music":
+            self.send_known(DEFAULT_MUSIC, "audio/mpeg")
+            return
+        if path.startswith("/media/"):
+            import_id = path[len("/media/") :]
+            if "/" in import_id or not re.fullmatch(r"[a-f0-9]{32}", import_id):
+                self.send_error(404)
+                return
+            video = resolve_import(import_id)
+            if not video:
+                self.send_error(404)
+                return
+            self.send_known(video, "video/mp4")
+            return
+        if path.startswith("/api/job/"):
+            job_id = path.rsplit("/", 1)[-1]
+            with JOBS_LOCK:
+                job = JOBS.get(job_id)
+            if not job:
+                self.send_json(404, {"error": "Lavoro non trovato."})
+                return
+            payload = {
+                "state": job["state"],
+                "percent": job["percent"],
+                "message": job["message"],
+                "output": job.get("output"),
+                "error": job.get("error"),
+            }
+            if job.get("importId"):
+                payload["importId"] = job["importId"]
+                payload["importName"] = job.get("importName") or job["message"]
+            self.send_json(200, payload)
+            return
+        self.send_error(404)
+
+    def send_known(self, file_path, content_type):
+        if not os.path.isfile(file_path):
+            self.send_error(404)
+            return
+        size = os.path.getsize(file_path)
+        start = 0
+        end = size - 1
+        status = 200
+        range_header = self.headers.get("Range")
+        if range_header and range_header.startswith("bytes="):
+            spec = range_header[6:].split("-", 1)
+            if spec[0]:
+                start = int(spec[0])
+            if len(spec) > 1 and spec[1]:
+                end = int(spec[1])
+            end = min(end, size - 1)
+            if start > end or start < 0:
+                self.send_error(416)
+                return
+            status = 206
+        length = end - start + 1
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(length))
+        if status == 206:
+            self.send_header("Content-Range", "bytes {0}-{1}/{2}".format(start, end, size))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        with open(file_path, "rb") as handle:
+            handle.seek(start)
+            remaining = length
+            while remaining:
+                chunk = handle.read(min(1024 * 256, remaining))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                remaining -= len(chunk)
+
+    def do_POST(self):
+        path = self.path.split("?", 1)[0]
+        if path == "/api/reveal":
+            self.reveal()
+            return
+        if path == "/api/export":
+            self.export()
+            return
+        if path == "/api/transcribe":
+            self.transcribe()
+            return
+        if path == "/api/transcribe/whisper":
+            self.transcribe_whisper()
+            return
+        if path == "/api/xml":
+            self.export_xml()
+            return
+        if path == "/api/otio":
+            self.export_otio()
+            return
+        if path == "/api/edl":
+            self.export_edl()
+            return
+        if path == "/api/xml/import":
+            self.import_xml()
+            return
+        if path == "/api/import":
+            self.import_link()
+            return
+        if path == "/api/scenes":
+            self.scenes()
+            return
+        if path == "/api/beats":
+            self.beats()
+            return
+        if path == "/api/silence":
+            self.silence()
+            return
+        self.send_error(404)
+
+    def import_link(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            body = json.loads(self.rfile.read(length) or b"{}")
+        except json.JSONDecodeError:
+            self.send_json(400, {"error": "Richiesta non valida."})
+            return
+        try:
+            url = validate_import_url(body.get("url") if isinstance(body, dict) else "")
+        except ValueError as exc:
+            self.send_json(400, {"error": str(exc)})
+            return
+        if not find_ytdlp():
+            self.send_json(400, {"error": YTDLP_MISSING})
+            return
+        IMPORTS.mkdir(parents=True, exist_ok=True)
+        job_id = uuid.uuid4().hex[:12]
+        job = {
+            "state": "running",
+            "percent": 0,
+            "message": "Sto scaricando il video. Se è lungo, la percentuale sale da sola.",
+            "output": None,
+            "error": None,
+        }
+        with JOBS_LOCK:
+            JOBS[job_id] = job
+        threading.Thread(target=run_import, args=(job_id, url), daemon=True).start()
+        self.send_json(200, {"id": job_id})
+
+    def scenes(self):
+        form = self.read_form()
+        if form is None:
+            return
+        workdir = TMP / ("scene-" + uuid.uuid4().hex[:8])
+        workdir.mkdir(parents=True, exist_ok=True)
+        try:
+            settings_field = field_item(form, "settings")
+            raw = {}
+            if settings_field is not None:
+                raw = json.loads(settings_field.value or "{}")
+            if not isinstance(raw, dict):
+                raw = {}
+            import_id = ""
+            try:
+                import_id = clean_import_id(raw.get("importId"))
+            except ValueError:
+                import_id = ""
+            video = save_upload(field_item(form, "video"), str(workdir), "video")
+            if video and os.path.getsize(video) == 0:
+                video = None
+            if not video:
+                video = resolve_import(import_id)
+            if not video:
+                self.send_json(400, {"error": "Scegli prima un video."})
+                return
+            times = detect_scenes(video)
+            self.send_json(200, {"times": times})
+        except Exception as exc:
+            message = str(exc) or "Non riesco a trovare i cambi scena."
+            self.send_json(400, {"error": message})
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
+
+    def beats(self):
+        form = self.read_form()
+        if form is None:
+            return
+        workdir = TMP / ("beat-" + uuid.uuid4().hex[:8])
+        workdir.mkdir(parents=True, exist_ok=True)
+        try:
+            settings_field = field_item(form, "settings")
+            raw = {}
+            if settings_field is not None:
+                try:
+                    raw = json.loads(settings_field.value or "{}")
+                except json.JSONDecodeError:
+                    raw = {}
+            if not isinstance(raw, dict):
+                raw = {}
+            music = save_upload(field_item(form, "music"), str(workdir), "music")
+            if music and os.path.getsize(music) == 0:
+                music = None
+            if not music and raw.get("useDefaultMusic") and os.path.isfile(DEFAULT_MUSIC):
+                music = DEFAULT_MUSIC
+            source = "musica"
+            path = music
+            if not path:
+                source = "video"
+                import_id = ""
+                try:
+                    import_id = clean_import_id(raw.get("importId"))
+                except ValueError:
+                    import_id = ""
+                video = save_upload(field_item(form, "video"), str(workdir), "video")
+                if video and os.path.getsize(video) == 0:
+                    video = None
+                path = video or resolve_import(import_id)
+            if not path or not os.path.isfile(path):
+                self.send_json(400, {"error": "Scegli una musica, oppure un video con audio."})
+                return
+            if not has_audio(path):
+                self.send_json(400, {"error": "Questo file non ha audio da analizzare."})
+                return
+            times, truncated = detect_beats(path)
+            self.send_json(200, {"times": times, "source": source, "truncated": truncated})
+        except Exception as exc:
+            message = str(exc) or "Non riesco a trovare il ritmo."
+            self.send_json(400, {"error": message})
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
+
+    def silence(self):
+        form = self.read_form()
+        if form is None:
+            return
+        settings_field = field_item(form, "settings")
+        if settings_field is None:
+            self.send_json(400, {"error": "Impostazioni mancanti. Non ho cambiato la timeline."})
+            return
+        try:
+            settings = clean_settings(json.loads(settings_field.value))
+        except (json.JSONDecodeError, ValueError, TypeError) as exc:
+            self.send_json(400, {"error": str(exc) or "Impostazioni non valide. Non ho cambiato la timeline."})
+            return
+        workdir = TMP / ("silence-" + uuid.uuid4().hex[:8])
+        workdir.mkdir(parents=True, exist_ok=True)
+        try:
+            paths = self.sources_from_form(form, settings, str(workdir))
+            clips = settings.get("clips") or [(settings["trimStart"], settings["trimEnd"], 0)]
+            pieces, keeps, removed = jumpcut_silence(paths, clips, str(workdir))
+            self.send_json(
+                200,
+                {
+                    "clips": [
+                        {"start": start, "end": end, "source": source}
+                        for start, end, source in pieces
+                    ],
+                    "keeps": [
+                        {"start": round(start, 3), "end": round(end, 3)}
+                        for start, end in keeps
+                    ],
+                    "removed": removed,
+                },
+            )
+        except Exception as exc:
+            message = str(exc) or SILENCE_FAIL
+            self.send_json(400, {"error": message})
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
+
+    def reveal(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            body = json.loads(self.rfile.read(length) or b"{}")
+        except json.JSONDecodeError:
+            self.send_json(400, {"error": "Richiesta non valida."})
+            return
+        target = Path(str(body.get("path") or "")).resolve()
+        exports = EXPORTS.resolve()
+        if target == exports and target.is_dir():
+            subprocess.run(["open", str(target)], check=False)
+            self.send_json(200, {"ok": True})
+            return
+        if target.parent != exports or not target.is_file():
+            self.send_json(400, {"error": "File non valido."})
+            return
+        subprocess.run(["open", "-R", str(target)], check=False)
+        self.send_json(200, {"ok": True})
+
+    def export(self):
+        ctype, _ = cgi.parse_header(self.headers.get("Content-Type", ""))
+        if ctype != "multipart/form-data":
+            self.send_json(400, {"error": "Manca il video."})
+            return
+        length = int(self.headers.get("Content-Length") or 0)
+        form = cgi.FieldStorage(
+            fp=self.rfile,
+            headers=self.headers,
+            environ={
+                "REQUEST_METHOD": "POST",
+                "CONTENT_TYPE": self.headers.get("Content-Type", ""),
+                "CONTENT_LENGTH": str(length),
+            },
+        )
+        settings_field = field_item(form, "settings")
+        if settings_field is None:
+            self.send_json(400, {"error": "Impostazioni mancanti."})
+            return
+        try:
+            settings = clean_settings(json.loads(settings_field.value))
+        except (json.JSONDecodeError, ValueError, TypeError) as exc:
+            self.send_json(400, {"error": str(exc) or "Impostazioni non valide."})
+            return
+        try:
+            find_ffmpeg()
+        except RuntimeError as exc:
+            self.send_json(500, {"error": str(exc)})
+            return
+
+        job_id = uuid.uuid4().hex[:12]
+        workdir = TMP / job_id
+        workdir.mkdir(parents=True, exist_ok=True)
+        try:
+            paths = self.sources_from_form(form, settings, str(workdir))
+            logo_upload = save_upload(field_item(form, "logo"), str(workdir), "logo")
+            music_upload = save_upload(field_item(form, "music"), str(workdir), "music")
+            logo_path = logo_upload
+            if not logo_path and settings["useDefaultLogo"]:
+                logo_path = DEFAULT_LOGO
+            music_path = music_upload
+            if not music_path and settings["useDefaultMusic"]:
+                music_path = DEFAULT_MUSIC
+            if not music_path:
+                music_path = None
+            if not logo_path:
+                logo_path = None
+        except ValueError as exc:
+            shutil.rmtree(workdir, ignore_errors=True)
+            self.send_json(400, {"error": str(exc)})
+            return
+
+        job = {
+            "state": "running",
+            "percent": 0,
+            "message": "Elaborazione in corso.",
+            "output": str(EXPORTS.resolve()),
+            "error": None,
+        }
+        with JOBS_LOCK:
+            JOBS[job_id] = job
+        threading.Thread(
+            target=run_export,
+            args=(job_id, paths, logo_path, music_path, settings, str(workdir)),
+            daemon=True,
+        ).start()
+        self.send_json(200, {"id": job_id})
+
+    def read_form(self):
+        ctype, _ = cgi.parse_header(self.headers.get("Content-Type", ""))
+        if ctype != "multipart/form-data":
+            self.send_json(400, {"error": "Manca il video."})
+            return None
+        length = int(self.headers.get("Content-Length") or 0)
+        return cgi.FieldStorage(
+            fp=self.rfile,
+            headers=self.headers,
+            environ={
+                "REQUEST_METHOD": "POST",
+                "CONTENT_TYPE": self.headers.get("Content-Type", ""),
+                "CONTENT_LENGTH": str(length),
+            },
+        )
+
+    def sources_from_form(self, form, settings, workdir):
+        video_path = save_upload(field_item(form, "video"), workdir, "video")
+        if video_path and os.path.getsize(video_path) == 0:
+            video_path = None
+        if not video_path:
+            video_path = resolve_import(settings.get("importId"))
+        if not video_path:
+            raise ValueError("Scegli prima un video.")
+        paths = [video_path]
+        imports = settings.get("angleImports") or []
+        needed = 0
+        for clip in settings.get("clips") or []:
+            needed = max(needed, clip_parts(clip)[2])
+        for index in range(1, max(needed, len(imports)) + 1):
+            uploaded = save_upload(field_item(form, "angle{0}".format(index)), workdir, "angle{0}".format(index))
+            if uploaded and os.path.getsize(uploaded) == 0:
+                uploaded = None
+            if not uploaded and index - 1 < len(imports):
+                uploaded = resolve_import(imports[index - 1])
+            paths.append(uploaded)
+        return paths
+
+    def transcribe(self):
+        form = self.read_form()
+        if form is None:
+            return
+        settings_field = field_item(form, "settings")
+        if settings_field is None:
+            self.send_json(400, {"error": "Impostazioni mancanti."})
+            return
+        try:
+            settings = clean_settings(json.loads(settings_field.value))
+        except (json.JSONDecodeError, ValueError, TypeError) as exc:
+            self.send_json(400, {"error": str(exc) or "Impostazioni non valide."})
+            return
+        workdir = TMP / ("speech-" + uuid.uuid4().hex[:12])
+        workdir.mkdir(parents=True, exist_ok=True)
+        try:
+            paths = self.sources_from_form(form, settings, str(workdir))
+            clips = settings.get("clips") or [(settings["trimStart"], settings["trimEnd"], 0)]
+            cues = transcribe_sequence(paths, clips, str(workdir))
+        except (ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
+            self.send_json(400, {"error": str(exc) or "Sottotitoli non riusciti."})
+            return
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
+        self.send_json(200, {"captions": cues})
+
+    def transcribe_whisper(self):
+        form = self.read_form()
+        if form is None:
+            return
+        settings_field = field_item(form, "settings")
+        if settings_field is None:
+            self.send_json(400, {"error": "Impostazioni mancanti."})
+            return
+        try:
+            settings = clean_settings(json.loads(settings_field.value))
+        except (json.JSONDecodeError, ValueError, TypeError) as exc:
+            self.send_json(400, {"error": str(exc) or "Impostazioni non valide."})
+            return
+        workdir = TMP / ("whisper-" + uuid.uuid4().hex[:12])
+        workdir.mkdir(parents=True, exist_ok=True)
+        try:
+            paths = self.sources_from_form(form, settings, str(workdir))
+            clips = settings.get("clips") or [(settings["trimStart"], settings["trimEnd"], 0)]
+            cues = transcribe_sequence_whisper(paths, clips, str(workdir))
+        except (ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
+            self.send_json(400, {"error": str(exc) or "Whisper non riuscito."})
+            return
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
+        self.send_json(200, {"captions": cues})
+
+    def export_xml(self):
+        form = self.read_form()
+        if form is None:
+            return
+        settings_field = field_item(form, "settings")
+        if settings_field is None:
+            self.send_json(400, {"error": "Impostazioni mancanti."})
+            return
+        try:
+            settings = clean_settings(json.loads(settings_field.value))
+        except (json.JSONDecodeError, ValueError, TypeError) as exc:
+            self.send_json(400, {"error": str(exc) or "Impostazioni non valide."})
+            return
+        workdir = TMP / ("xml-" + uuid.uuid4().hex[:12])
+        workdir.mkdir(parents=True, exist_ok=True)
+        try:
+            paths = self.sources_from_form(form, settings, str(workdir))
+            clips = settings.get("clips") or [(settings["trimStart"], settings["trimEnd"], 0)]
+            EXPORTS.mkdir(parents=True, exist_ok=True)
+            stem = clean_name(settings["outputName"])[:-4]
+            stable = publish_sources(paths, EXPORTS / (stem + "-media"))
+            xml_path = EXPORTS / (stem + ".xml")
+            write_xmeml(xml_path, stem, clips, stable, settings["speed"])
+            if settings.get("captions"):
+                write_srt(EXPORTS / (stem + ".srt"), settings["captions"], settings["speed"])
+        except (ValueError, RuntimeError) as exc:
+            self.send_json(400, {"error": str(exc) or "XML non riuscito."})
+            return
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
+        self.send_json(200, {"path": str(xml_path.resolve())})
+
+    def export_otio(self):
+        form = self.read_form()
+        if form is None:
+            return
+        settings_field = field_item(form, "settings")
+        if settings_field is None:
+            self.send_json(400, {"error": "Impostazioni mancanti."})
+            return
+        try:
+            settings = clean_settings(json.loads(settings_field.value))
+        except (json.JSONDecodeError, ValueError, TypeError) as exc:
+            self.send_json(400, {"error": str(exc) or "Impostazioni non valide."})
+            return
+        workdir = TMP / ("otio-" + uuid.uuid4().hex[:12])
+        workdir.mkdir(parents=True, exist_ok=True)
+        try:
+            paths = self.sources_from_form(form, settings, str(workdir))
+            clips = settings.get("clips") or [(settings["trimStart"], settings["trimEnd"], 0)]
+            EXPORTS.mkdir(parents=True, exist_ok=True)
+            stem = clean_name(settings["outputName"])[:-4]
+            stable = publish_sources(paths, EXPORTS / (stem + "-media"))
+            otio_path = EXPORTS / (stem + ".otio")
+            write_otio(otio_path, stem, clips, stable, settings["speed"])
+            if settings.get("captions"):
+                write_srt(EXPORTS / (stem + ".srt"), settings["captions"], settings["speed"])
+        except (ValueError, RuntimeError) as exc:
+            self.send_json(400, {"error": str(exc) or "OTIO non riuscito."})
+            return
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
+        self.send_json(200, {"path": str(otio_path.resolve())})
+
+    def export_edl(self):
+        form = self.read_form()
+        if form is None:
+            return
+        settings_field = field_item(form, "settings")
+        if settings_field is None:
+            self.send_json(400, {"error": "Impostazioni mancanti."})
+            return
+        try:
+            settings = clean_settings(json.loads(settings_field.value))
+        except (json.JSONDecodeError, ValueError, TypeError) as exc:
+            self.send_json(400, {"error": str(exc) or "Impostazioni non valide."})
+            return
+        workdir = TMP / ("edl-" + uuid.uuid4().hex[:12])
+        workdir.mkdir(parents=True, exist_ok=True)
+        try:
+            paths = self.sources_from_form(form, settings, str(workdir))
+            clips = settings.get("clips") or [(settings["trimStart"], settings["trimEnd"], 0)]
+            EXPORTS.mkdir(parents=True, exist_ok=True)
+            stem = clean_name(settings["outputName"])[:-4]
+            stable = publish_sources(paths, EXPORTS / (stem + "-media"))
+            edl_path = EXPORTS / (stem + ".edl")
+            write_edl(edl_path, stem, clips, stable, settings["speed"])
+            if settings.get("captions"):
+                write_srt(EXPORTS / (stem + ".srt"), settings["captions"], settings["speed"])
+        except (ValueError, RuntimeError) as exc:
+            self.send_json(400, {"error": str(exc) or "EDL non riuscito."})
+            return
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
+        self.send_json(200, {"path": str(edl_path.resolve())})
+
+    def import_xml(self):
+        form = self.read_form()
+        if form is None:
+            return
+        field = field_item(form, "xml")
+        if field is None or not getattr(field, "filename", None):
+            self.send_json(400, {"error": "Scegli un file XML."})
+            return
+        workdir = TMP / ("xml-in-" + uuid.uuid4().hex[:12])
+        workdir.mkdir(parents=True, exist_ok=True)
+        xml_path = save_upload(field, str(workdir), "scambio")
+        try:
+            files, clips = parse_xmeml(xml_path)
+            angles = []
+            for path in files:
+                import_id = adopt_source(path)
+                angles.append(
+                    {
+                        "id": import_id,
+                        "name": os.path.basename(path),
+                        "media": "/media/" + import_id,
+                        "duration": probe_duration(path),
+                    }
+                )
+        except (ValueError, OSError) as exc:
+            self.send_json(400, {"error": str(exc) or "XML non valido."})
+            return
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
+        self.send_json(
+            200,
+            {
+                "angles": angles,
+                "clips": [
+                    {"start": start, "end": end, "source": source}
+                    for start, end, source in clips
+                ],
+            },
+        )
+
+
+def bind_server(port):
+    last = None
+    for candidate in range(port, port + 20):
+        try:
+            return ThreadingHTTPServer(("127.0.0.1", candidate), Handler), candidate
+        except OSError as exc:
+            last = exc
+    raise SystemExit("Nessuna porta libera a partire da {0}: {1}".format(port, last))
+
+
+def main():
+    args = sys.argv[1:]
+    no_browser = "--no-browser" in args
+    port = 8765
+    if "--port" in args:
+        port = int(args[args.index("--port") + 1])
+    if "--render-test" in args:
+        dest = str(TMP / "title-test.png")
+        TMP.mkdir(parents=True, exist_ok=True)
+        render_title_png(dest, "NightInVice àèé", 640, 360, 0.08, 0.7, 0.08)
+        print(dest)
+        return
+    EXPORTS.mkdir(parents=True, exist_ok=True)
+    TMP.mkdir(parents=True, exist_ok=True)
+    IMPORTS.mkdir(parents=True, exist_ok=True)
+    httpd, port = bind_server(port)
+    url = "http://127.0.0.1:{0}".format(port)
+    print("ViceCut in ascolto su {0}".format(url), flush=True)
+    if not no_browser:
+        threading.Timer(0.4, lambda: webbrowser.open(url)).start()
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("\nChiuso.")
+        httpd.server_close()
+
+
+if __name__ == "__main__":
+    main()

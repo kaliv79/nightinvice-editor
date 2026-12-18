@@ -1,0 +1,11 @@
+tmp/
+exports/
+imports/
+dist/
+xcuserdata/
+*.xcuserstate
+__pycache__/
+*.pyc
+.DS_Store
+dist/*.dmg
+helpers/ViceTranscribe.app/Contents/MacOS/transcribe
