@@ -8,17 +8,88 @@ struct LaunchError: LocalizedError {
     var errorDescription: String? { message }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
+final class VicecutSaveScriptHandler: NSObject, WKScriptMessageHandler {
+    weak var host: AppDelegate?
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        host?.handleSaveScriptMessage(message)
+    }
+}
+
+final class DropWebView: WKWebView {
+    weak var adoptHost: AppDelegate?
+    private let adoptThreshold = 64 * 1024 * 1024
+    private let videoExts: Set<String> = ["mp4", "mov", "m4v", "webm", "mkv", "avi"]
+
+    override init(frame: CGRect, configuration: WKWebViewConfiguration) {
+        super.init(frame: frame, configuration: configuration)
+        registerForDraggedTypes([.fileURL])
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private func fileURLs(from info: NSDraggingInfo) -> [URL] {
+        let pasteboard = info.draggingPasteboard
+        guard let items = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] else {
+            return []
+        }
+        return items
+    }
+
+    private func largeVideoURLs(from info: NSDraggingInfo) -> [URL] {
+        fileURLs(from: info).filter { url in
+            guard videoExts.contains(url.pathExtension.lowercased()) else { return false }
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            return size >= adoptThreshold
+        }
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if !largeVideoURLs(from: sender).isEmpty { return .copy }
+        return super.draggingEntered(sender)
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if !largeVideoURLs(from: sender).isEmpty { return .copy }
+        return super.draggingUpdated(sender)
+    }
+
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        if !largeVideoURLs(from: sender).isEmpty { return true }
+        return super.prepareForDragOperation(sender)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let bigVideos = largeVideoURLs(from: sender)
+        if !bigVideos.isEmpty {
+            adoptHost?.offerLargeVideosForAdopt(bigVideos)
+            return true
+        }
+        return super.performDragOperation(sender)
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     var window: NSWindow!
-    var webView: WKWebView!
+    var webView: DropWebView!
     var server: Process?
     var stopped = false
     let stopLock = NSLock()
+    private var saveScriptHandler: VicecutSaveScriptHandler?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.mediaTypesRequiringUserActionForPlayback = []
+        let saveHandler = VicecutSaveScriptHandler()
+        saveHandler.host = self
+        saveScriptHandler = saveHandler
+        config.userContentController.add(saveHandler, name: "vicecutSave")
+        if let boot = savedSessionBootScript() {
+            config.userContentController.addUserScript(boot)
+        }
 
         window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1120, height: 780),
@@ -36,7 +107,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         window.backgroundColor = NSColor(srgbRed: 0.071, green: 0.078, blue: 0.102, alpha: 1)
         window.center()
 
-        webView = WKWebView(frame: window.contentView!.bounds, configuration: config)
+        webView = DropWebView(frame: window.contentView!.bounds, configuration: config)
+        webView.adoptHost = self
         webView.autoresizingMask = [.width, .height]
         webView.setValue(false, forKey: "drawsBackground")
         webView.setValue(false, forKey: "opaque")
@@ -82,6 +154,73 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         stopServer()
     }
 
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        for delay in [1.0, 2.5, 4.5] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                self?.injectSavedSessionIfNeeded()
+            }
+        }
+    }
+
+    func runtimeSessionURL() -> URL? {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        return support?
+            .appendingPathComponent("ViceCut/runtime/autosave.vicecut.json", isDirectory: false)
+    }
+
+    func savedSessionBootScript() -> WKUserScript? {
+        guard let fileURL = runtimeSessionURL(),
+              let data = try? Data(contentsOf: fileURL),
+              let doc = try? JSONSerialization.jsonObject(with: data),
+              JSONSerialization.isValidJSONObject(doc),
+              let docData = try? JSONSerialization.data(withJSONObject: doc) else {
+            return nil
+        }
+        let b64 = docData.base64EncodedString()
+        let source =
+            "try { window.__VICECUT_BOOT_DOC__ = JSON.parse(atob(\"\(b64)\")); } catch (e) {}"
+        return WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+    }
+
+    func injectSavedSessionIfNeeded() {
+        guard let webView = webView else { return }
+        let probe =
+            "(function(){"
+                + "var clips=document.querySelectorAll('.lane .clip').length;"
+                + "return Boolean(window.vicecutDidIngest && clips>0);"
+                + "})()"
+        webView.evaluateJavaScript(probe) { [weak self] value, _ in
+            if (value as? Bool) == true { return }
+            self?.injectSavedSession(into: webView)
+        }
+    }
+
+    func injectSavedSession(into webView: WKWebView) {
+        guard let fileURL = runtimeSessionURL(),
+              let data = try? Data(contentsOf: fileURL),
+              let doc = try? JSONSerialization.jsonObject(with: data),
+              JSONSerialization.isValidJSONObject(doc),
+              let docData = try? JSONSerialization.data(withJSONObject: doc) else {
+            webView.evaluateJavaScript(
+                "window.restoreAutosavedSession && window.restoreAutosavedSession().catch(function(){});",
+                completionHandler: nil
+            )
+            return
+        }
+        let b64 = docData.base64EncodedString()
+        let script =
+            "try {"
+                + "var d=JSON.parse(atob(\"\(b64)\"));"
+                + "if(window.ingestProjectDocument){window.ingestProjectDocument(d,'Sessione ripristinata.');}"
+                + "else if(window.restoreAutosavedSession){window.restoreAutosavedSession();}"
+                + "} catch(e){ if(window.restoreAutosavedSession) window.restoreAutosavedSession().catch(function(){}); }"
+        webView.evaluateJavaScript(script) { _, error in
+            if let error = error {
+                note("inject: " + error.localizedDescription)
+            }
+        }
+    }
+
     func webView(
         _ webView: WKWebView,
         decidePolicyFor navigationAction: WKNavigationAction,
@@ -93,6 +232,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         } else {
             decisionHandler(.cancel)
         }
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        preferences: WKWebpagePreferences,
+        decisionHandler: @escaping (WKNavigationActionPolicy, WKWebpagePreferences) -> Void
+    ) {
+        if #available(macOS 11.3, *), navigationAction.shouldPerformDownload {
+            decisionHandler(.download, preferences)
+            return
+        }
+        let host = navigationAction.request.url?.host ?? ""
+        if host == "127.0.0.1" || host == "localhost" || navigationAction.request.url == nil {
+            decisionHandler(.allow, preferences)
+        } else {
+            decisionHandler(.cancel, preferences)
+        }
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationResponse: WKNavigationResponse,
+        decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void
+    ) {
+        if #available(macOS 11.3, *), navigationResponse.canShowMIMEType == false {
+            decisionHandler(.download)
+            return
+        }
+        decisionHandler(.allow)
     }
 
     func webView(
@@ -180,8 +349,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             panel.allowsOtherFileTypes = true
         }
 
-        let finish: (NSApplication.ModalResponse) -> Void = { response in
+        let finish: (NSApplication.ModalResponse) -> Void = { [weak self] response in
             if response == .OK {
+                self?.offerLargeVideosForAdopt(panel.urls)
                 completionHandler(panel.urls)
             } else {
                 completionHandler(nil)
@@ -192,6 +362,251 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         } else {
             finish(panel.runModal())
         }
+    }
+
+    func handleSaveScriptMessage(_ message: WKScriptMessage) {
+        guard message.name == "vicecutSave",
+              let body = message.body as? [String: Any],
+              let action = body["action"] as? String else { return }
+        let suggested = (body["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hostWindow = webView?.window
+        switch action {
+        case "saveText":
+            guard let text = body["text"] as? String else {
+                completeSaveToPage(cancelled: true)
+                return
+            }
+            runSavePanel(
+                suggestedName: suggested?.isEmpty == false ? suggested! : "progetto.vicecut.json",
+                types: saveTypes(for: suggested ?? "file.json"),
+                window: hostWindow
+            ) { [weak self] dest in
+                guard let self = self else { return }
+                guard let dest = dest else {
+                    self.completeSaveToPage(cancelled: true)
+                    return
+                }
+                do {
+                    try text.write(to: dest, atomically: true, encoding: .utf8)
+                    self.completeSaveToPage(cancelled: false, path: dest.path, name: dest.lastPathComponent)
+                } catch {
+                    self.completeSaveToPage(cancelled: true, error: "Non riesco a scrivere il file.")
+                }
+            }
+        case "savePath":
+            guard let source = body["sourcePath"] as? String, !source.isEmpty else {
+                completeSaveToPage(cancelled: true)
+                return
+            }
+            let sourceURL = URL(fileURLWithPath: source)
+            guard FileManager.default.isReadableFile(atPath: sourceURL.path) else {
+                completeSaveToPage(cancelled: true, error: "File non trovato.")
+                return
+            }
+            let defaultName = suggested?.isEmpty == false ? suggested! : sourceURL.lastPathComponent
+            runSavePanel(
+                suggestedName: defaultName,
+                types: saveTypes(for: defaultName),
+                window: hostWindow
+            ) { [weak self] dest in
+                guard let self = self else { return }
+                guard let dest = dest else {
+                    self.completeSaveToPage(cancelled: true)
+                    return
+                }
+                do {
+                    if FileManager.default.fileExists(atPath: dest.path) {
+                        try FileManager.default.removeItem(at: dest)
+                    }
+                    try FileManager.default.copyItem(at: sourceURL, to: dest)
+                    self.completeSaveToPage(cancelled: false, path: dest.path, name: dest.lastPathComponent)
+                } catch {
+                    self.completeSaveToPage(cancelled: true, error: "Non riesco a copiare il file.")
+                }
+            }
+        default:
+            completeSaveToPage(cancelled: true)
+        }
+    }
+
+    func saveTypes(for filename: String) -> [UTType] {
+        let ext = (filename as NSString).pathExtension.lowercased()
+        switch ext {
+        case "json":
+            return [.json]
+        case "xml":
+            return [.xml]
+        case "otio":
+            return [.json]
+        case "edl", "srt", "vtt":
+            return [.plainText]
+        default:
+            if filename.lowercased().hasSuffix(".vicecut.json") {
+                return [.json]
+            }
+            return [.data]
+        }
+    }
+
+    func runSavePanel(
+        suggestedName: String,
+        types: [UTType],
+        window: NSWindow?,
+        completion: @escaping (URL?) -> Void
+    ) {
+        DispatchQueue.main.async {
+            let panel = NSSavePanel()
+            panel.title = "ViceCut"
+            panel.prompt = "Salva"
+            panel.nameFieldStringValue = suggestedName
+            panel.canCreateDirectories = true
+            panel.isExtensionHidden = false
+            if #available(macOS 11.0, *) {
+                panel.allowedContentTypes = types
+                panel.allowsOtherFileTypes = true
+            }
+            let finish: (NSApplication.ModalResponse) -> Void = { response in
+                completion(response == .OK ? panel.url : nil)
+            }
+            if let window = window {
+                panel.beginSheetModal(for: window, completionHandler: finish)
+            } else {
+                finish(panel.runModal())
+            }
+        }
+    }
+
+    func completeSaveToPage(cancelled: Bool, path: String? = nil, name: String? = nil, error: String? = nil) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            var payload: [String: Any] = ["cancelled": cancelled, "native": true]
+            if let path = path { payload["path"] = path }
+            if let name = name { payload["name"] = name }
+            if let error = error { payload["error"] = error }
+            guard let data = try? JSONSerialization.data(withJSONObject: payload),
+                  let json = String(data: data, encoding: .utf8) else { return }
+            let script = "window.vicecutSaveComplete && window.vicecutSaveComplete(" + json + ")"
+            self.webView.evaluateJavaScript(script, completionHandler: nil)
+        }
+    }
+
+    @available(macOS 11.3, *)
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        download.delegate = self
+    }
+
+    @available(macOS 11.3, *)
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        download.delegate = self
+    }
+
+    @available(macOS 11.3, *)
+    func download(
+        _ download: WKDownload,
+        decideDestinationUsing response: URLResponse,
+        suggestedFilename: String,
+        completionHandler: @escaping (URL?) -> Void
+    ) {
+        runSavePanel(
+            suggestedName: suggestedFilename,
+            types: saveTypes(for: suggestedFilename),
+            window: webView?.window
+        ) { url in
+            completionHandler(url)
+        }
+    }
+
+    @available(macOS 11.3, *)
+    func downloadDidFinish(_ download: WKDownload) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            self.webView.evaluateJavaScript(
+                "window.vicecutSaveComplete && window.vicecutSaveComplete({\"cancelled\":false,\"native\":true,\"download\":true})",
+                completionHandler: nil
+            )
+        }
+    }
+
+    @available(macOS 11.3, *)
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        let ns = error as NSError
+        let cancelled = ns.domain == NSCocoaErrorDomain && ns.code == NSUserCancelledError
+        completeSaveToPage(cancelled: cancelled)
+    }
+
+    func offerLargeVideosForAdopt(_ urls: [URL]) {
+        let videoExts: Set<String> = ["mp4", "mov", "m4v", "webm", "mkv", "avi"]
+        let audioExts: Set<String> = ["mp3", "wav", "m4a", "aac", "flac", "ogg", "aif", "aiff", "caf"]
+        let adoptThreshold = 64 * 1024 * 1024
+        for url in urls {
+            let ext = url.pathExtension.lowercased()
+            if audioExts.contains(ext) {
+                adoptMusicPath(url.path, displayName: url.lastPathComponent)
+                continue
+            }
+            guard videoExts.contains(ext) else { continue }
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            guard size >= adoptThreshold else { continue }
+            adoptVideoPath(url.path, displayName: url.lastPathComponent)
+        }
+    }
+
+    func adoptMusicPath(_ path: String, displayName: String) {
+        guard let endpoint = URL(string: "http://127.0.0.1:8765/api/adopt-music-path") else { return }
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        guard let body = try? JSONSerialization.data(withJSONObject: ["path": path]) else { return }
+        request.httpBody = body
+        URLSession.shared.dataTask(with: request) { [weak self] data, _, _ in
+            guard let self = self,
+                  let data = data,
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let importId = json["importId"] as? String else { return }
+            let media = json["media"] as? String ?? ("/music-media/" + importId)
+            let name = json["name"] as? String ?? displayName
+            let payload: [String: Any] = [
+                "importId": importId,
+                "id": importId,
+                "name": name,
+                "media": media,
+            ]
+            guard let payloadData = try? JSONSerialization.data(withJSONObject: payload),
+                  let payloadJson = String(data: payloadData, encoding: .utf8) else { return }
+            let script = "window.vicecutAdoptMusicPath && window.vicecutAdoptMusicPath(" + payloadJson + ")"
+            DispatchQueue.main.async {
+                self.webView.evaluateJavaScript(script, completionHandler: nil)
+            }
+        }.resume()
+    }
+
+    func adoptVideoPath(_ path: String, displayName: String) {
+        guard let endpoint = URL(string: "http://127.0.0.1:8765/api/adopt-path") else { return }
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        guard let body = try? JSONSerialization.data(withJSONObject: ["path": path]) else { return }
+        request.httpBody = body
+        URLSession.shared.dataTask(with: request) { [weak self] data, _, _ in
+            guard let self = self,
+                  let data = data,
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let importId = json["importId"] as? String else { return }
+            let media = json["media"] as? String ?? ("/media/" + importId)
+            let name = json["name"] as? String ?? displayName
+            let payload: [String: Any] = [
+                "importId": importId,
+                "id": importId,
+                "name": name,
+                "media": media,
+            ]
+            guard let payloadData = try? JSONSerialization.data(withJSONObject: payload),
+                  let payloadJson = String(data: payloadData, encoding: .utf8) else { return }
+            let script = "window.vicecutAdoptPath && window.vicecutAdoptPath(" + payloadJson + ")"
+            DispatchQueue.main.async {
+                self.webView.evaluateJavaScript(script, completionHandler: nil)
+            }
+        }.resume()
     }
 
     func launchServer() throws -> URL {

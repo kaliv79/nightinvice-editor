@@ -4,9 +4,11 @@
 I segni sul ritmo usano librosa, se è installato. Senza, il resto funziona.
 """
 
+import base64
 import cgi
 import ctypes
 import json
+import mimetypes
 import os
 import re
 import shutil
@@ -28,14 +30,35 @@ IMPORTS = ROOT / "imports"
 BAD_LINK = "Incolla un link http o https del video."
 BAD_SCHEME = "Il link deve iniziare con http o https."
 YTDLP_MISSING = "Per importare i link serve yt-dlp. Nel Terminale: brew install yt-dlp"
-DEFAULT_LOGO = "/Users/quaregna/Desktop/Logo angolo NightInVice.png"
-DEFAULT_MUSIC = "/Users/quaregna/Desktop/mp3/Flour on the Handle.mp3"
+NIV_DESKTOP_LOGO = Path.home() / "Desktop" / "niv-logo.png"
+LEGACY_DESKTOP_LOGO = Path.home() / "Desktop" / "Logo angolo NightInVice.png"
+
+
+def default_logo_path():
+    if NIV_DESKTOP_LOGO.is_file():
+        return str(NIV_DESKTOP_LOGO)
+    if LEGACY_DESKTOP_LOGO.is_file():
+        return str(LEGACY_DESKTOP_LOGO)
+    return str(NIV_DESKTOP_LOGO)
+DEFAULT_MUSIC = "/Users/quaregna/Desktop/mp3/ViceCut 120 BPM copia.mp3"
+DESKTOP_MUSIC_BIN = Path.home() / "Desktop" / "mp3" / "ViceCut 120 BPM copia.mp3"
+SESSION_FILE = ROOT / "autosave.vicecut.json"
+VIDEO_EXT = {".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi"}
+AUDIO_EXT = {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg"}
 FORMATS = {
     "youtube": (1920, 1080),
+    "youtube_long": (1920, 1080),
+    "youtube_short": (1080, 1920),
+    "instagram": (1080, 1920),
+    "facebook_long": (1080, 1080),
+    "facebook_short": (1080, 1920),
+    "tiktok": (1080, 1920),
     "short": (1080, 1920),
     "square": (1080, 1080),
     "classic": (1440, 1080),
 }
+LOGO_MARGIN = 0.03
+LOGO_CORNERS = frozenset({"tl", "tr", "bl", "br"})
 QUALITY_CRF = {"low": "28", "medium": "23", "high": "20", "very_high": "16"}
 FONT_CANDIDATES = (
     "/System/Library/Fonts/Supplemental/Arial.ttf",
@@ -46,6 +69,20 @@ FONT_CANDIDATES = (
 
 JOBS = {}
 JOBS_LOCK = threading.Lock()
+PENDING_MUSIC = None
+PENDING_MUSIC_LOCK = threading.Lock()
+MUSIC_EXTENSIONS = {
+    ".mp3",
+    ".wav",
+    ".m4a",
+    ".aac",
+    ".flac",
+    ".ogg",
+    ".aiff",
+    ".aif",
+    ".caf",
+    ".wma",
+}
 _FFMPEG = None
 _HAS_DRAWTEXT = None
 
@@ -127,6 +164,99 @@ def num(raw, key, default, lo, hi):
     return max(lo, min(hi, value))
 
 
+def clean_logo_corner(raw):
+    corner = str(raw.get("logoCorner") or "br").strip().lower()
+    if corner in LOGO_CORNERS or corner == "custom":
+        return corner
+    return "br"
+
+
+def raster_dimensions(path):
+    """Larghezza e altezza per PNG o JPEG."""
+    try:
+        with open(path, "rb") as handle:
+            head = handle.read(24)
+    except OSError:
+        return None
+    if len(head) >= 24 and head[:8] == b"\x89PNG\r\n\x1a\n":
+        width, height = struct.unpack(">II", head[16:24])
+        if width > 0 and height > 0:
+            return width, height
+        return None
+    if head[:2] != b"\xff\xd8":
+        return None
+    try:
+        with open(path, "rb") as handle:
+            handle.seek(2)
+            while True:
+                marker_prefix = handle.read(1)
+                if not marker_prefix:
+                    return None
+                if marker_prefix != b"\xff":
+                    continue
+                marker = handle.read(1)
+                if not marker or marker == b"\xff":
+                    continue
+                if marker in (b"\xc0", b"\xc2"):
+                    handle.read(3)
+                    data = handle.read(4)
+                    if len(data) < 4:
+                        return None
+                    height, width = struct.unpack(">HH", data)
+                    if width > 0 and height > 0:
+                        return width, height
+                    return None
+                if marker == b"\xd9":
+                    return None
+                size_bytes = handle.read(2)
+                if len(size_bytes) < 2:
+                    return None
+                size = struct.unpack(">H", size_bytes)[0]
+                if size < 2:
+                    return None
+                handle.seek(size - 2, 1)
+    except OSError:
+        return None
+    return None
+
+
+def logo_aspect_ratio(settings, logo_path=None):
+    try:
+        aspect = float(settings.get("logoAspect") or 0)
+    except (TypeError, ValueError):
+        aspect = 0
+    if aspect > 0:
+        return aspect
+    if logo_path:
+        dims = raster_dimensions(logo_path)
+        if dims:
+            width, height = dims
+            if width > 0:
+                return height / width
+    return 1.0
+
+
+def logo_corner_fractions(corner, logo_w, width, height, aspect):
+    height_frac = (logo_w * width * aspect) / max(1, height)
+    margin = LOGO_MARGIN
+    clamp = lambda value: max(0.0, min(0.92, value))
+    if corner == "tl":
+        return clamp(margin), clamp(margin)
+    if corner == "tr":
+        return clamp(1.0 - logo_w - margin), clamp(margin)
+    if corner == "bl":
+        return clamp(margin), clamp(1.0 - height_frac - margin)
+    return clamp(1.0 - logo_w - margin), clamp(1.0 - height_frac - margin)
+
+
+def logo_xy_for_output(settings, width, height, logo_path=None):
+    corner = settings.get("logoCorner") or "br"
+    if corner not in LOGO_CORNERS:
+        return settings["logoX"], settings["logoY"]
+    aspect = logo_aspect_ratio(settings, logo_path)
+    return logo_corner_fractions(corner, settings["logoW"], width, height, aspect)
+
+
 def clean_name(name):
     base = os.path.basename(str(name or "").strip()) or "nightinvice.mp4"
     base = re.sub(r"[^A-Za-z0-9._ ()-]+", "_", base)
@@ -185,9 +315,11 @@ def clean_settings(raw):
             raise ValueError("Il ritaglio è troppo corto.")
     return {
         "format": fmt,
-        "logoX": num(raw, "logoX", 0.03, 0, 0.95),
-        "logoY": num(raw, "logoY", 0.03, 0, 0.95),
+        "logoX": num(raw, "logoX", 0.79, 0, 0.95),
+        "logoY": num(raw, "logoY", 0.65, 0, 0.95),
         "logoW": num(raw, "logoW", 0.18, 0.05, 0.7),
+        "logoCorner": clean_logo_corner(raw),
+        "logoAspect": num(raw, "logoAspect", 0, 0, 20),
         "useDefaultLogo": bool(raw.get("useDefaultLogo")),
         "trimStart": trim_start,
         "trimEnd": trim_end,
@@ -197,7 +329,16 @@ def clean_settings(raw):
         "textSize": num(raw, "textSize", 0.06, 0.02, 0.2),
         "gameVol": num(raw, "gameVol", 0.9, 0, 1),
         "musicVol": num(raw, "musicVol", 0.16, 0, 1),
+        "gameMuted": raw.get("gameMuted") is True,
+        "musicMuted": raw.get("musicMuted") is True,
         "useDefaultMusic": bool(raw.get("useDefaultMusic")),
+        "musicImportId": clean_import_id(raw.get("musicImportId") or "") if raw.get("musicImportId") else "",
+        "musicStart": num(raw, "musicStart", 0, 0, 24 * 3600),
+        "musicEnd": raw.get("musicEnd"),
+        "musicSrcIn": num(raw, "musicSrcIn", 0, 0, 24 * 3600),
+        "musicDelay": num(raw, "musicDelay", 0, 0, 24 * 3600),
+        "musicDur": raw.get("musicDur"),
+        "musicClips": normalize_music_clips_raw(raw),
         "speed": num(raw, "speed", 1, 0.5, 2),
         "hflip": bool(raw.get("hflip")),
         "fadeIn": num(raw, "fadeIn", 0, 0, 30),
@@ -244,7 +385,26 @@ def clean_settings(raw):
         "includeAudio": raw.get("includeAudio", True) is not False,
         "youtubeLoud": raw.get("youtubeLoud", True) is not False,
         "duckMusic": raw.get("duckMusic", True) is not False,
+        "limiterCeiling": num(raw, "limiterCeiling", -1.5, -6, -0.5),
     }
+
+
+def clean_effects_dict(raw):
+    if not isinstance(raw, dict):
+        return None
+    cleaned = {
+        "vignette": bool(raw.get("vignette")),
+        "sharp": bool(raw.get("sharp")),
+        "grain": bool(raw.get("grain")),
+        "cinema": bool(raw.get("cinema")),
+        "glitch": bool(raw.get("glitch")),
+        "flash": bool(raw.get("flash")),
+        "stabilize": bool(raw.get("stabilize")),
+        "blur": bool(raw.get("blur")),
+    }
+    if not any(cleaned.values()):
+        return None
+    return cleaned
 
 
 def clean_clip_list(raw):
@@ -272,7 +432,11 @@ def clean_clip_list(raw):
             raise ValueError("Angolo non valido.")
         if end - start < 0.05:
             continue
-        cleaned.append((round(start, 3), round(end, 3), source))
+        entry = {"start": round(start, 3), "end": round(end, 3), "source": source}
+        effects = clean_effects_dict(item.get("effects"))
+        if effects:
+            entry["effects"] = effects
+        cleaned.append(entry)
     if not cleaned:
         raise ValueError("La timeline è vuota.")
     return cleaned
@@ -393,10 +557,32 @@ def clean_angle_imports(raw):
 
 
 def clip_parts(clip):
+    if isinstance(clip, dict):
+        start = float(clip["start"])
+        end = None if clip.get("end") is None else float(clip["end"])
+        source = int(clip.get("source") or 0)
+        return start, end, source
     start = float(clip[0])
     end = None if clip[1] is None else float(clip[1])
     source = int(clip[2]) if len(clip) > 2 and clip[2] is not None else 0
     return start, end, source
+
+
+def clip_piece_dict(start, end, source, effects=None):
+    piece = {"start": start, "end": end, "source": source}
+    if effects:
+        piece["effects"] = effects
+    return piece
+
+
+def segment_effects_list(segments):
+    out = []
+    for segment in segments or []:
+        if isinstance(segment, dict):
+            out.append(clean_effects_dict(segment.get("effects")))
+        else:
+            out.append(None)
+    return out
 
 
 def slice_sequence(clips, clip_len, speed):
@@ -404,20 +590,29 @@ def slice_sequence(clips, clip_len, speed):
     if not clips:
         raise ValueError("La timeline è vuota.")
     speed = float(speed) if speed else 1.0
-    normalized = [clip_parts(clip) for clip in clips]
     if clip_len is None:
-        return [normalized]
+        return [list(clips)]
+    normalized = [clip_parts(clip) for clip in clips]
     total_out = sum(end - start for start, end, _source in normalized) / speed
     groups = []
     for window_start, window_end in plan_segments(0, total_out, clip_len):
         pieces = []
         cursor = 0.0
-        for start, end, source in normalized:
+        for clip in clips:
+            start, end, source = clip_parts(clip)
+            effects = clip.get("effects") if isinstance(clip, dict) else None
             dur_out = (end - start) / speed
             lo = max(cursor, window_start)
             hi = min(cursor + dur_out, window_end)
             if hi - lo >= 0.05:
-                pieces.append((start + (lo - cursor) * speed, start + (hi - cursor) * speed, source))
+                pieces.append(
+                    clip_piece_dict(
+                        round(start + (lo - cursor) * speed, 3),
+                        round(start + (hi - cursor) * speed, 3),
+                        source,
+                        effects,
+                    )
+                )
             cursor += dur_out
         if pieces:
             groups.append(pieces)
@@ -541,6 +736,82 @@ def resolve_import(import_id):
     if video.is_file() and video.stat().st_size > 0:
         return str(video)
     return None
+
+
+def normalize_music_clips_raw(raw):
+    clips = raw.get("musicClips") if isinstance(raw, dict) else None
+    if not isinstance(clips, list) or not clips:
+        return []
+    out = []
+    for item in clips:
+        if not isinstance(item, dict):
+            continue
+        try:
+            start = float(item.get("start", 0))
+            end = float(item.get("end", start))
+        except (TypeError, ValueError):
+            continue
+        if end - start < 0.02:
+            continue
+        import_id = item.get("musicImportId") or item.get("adoptId") or ""
+        try:
+            import_id = clean_import_id(import_id) if import_id else ""
+        except ValueError:
+            import_id = ""
+        if not import_id:
+            continue
+        try:
+            src_in = float(item.get("srcIn", 0) or 0)
+        except (TypeError, ValueError):
+            src_in = 0
+        out.append(
+            {
+                "start": start,
+                "end": end,
+                "srcIn": max(0, src_in),
+                "musicImportId": import_id,
+            }
+        )
+    return out
+
+
+def resolve_music_for_settings(settings, upload_path):
+    if upload_path and os.path.isfile(upload_path) and os.path.getsize(upload_path) > 0:
+        return upload_path
+    import_id = settings.get("musicImportId") or ""
+    if import_id:
+        adopted = resolve_music_import(import_id)
+        if adopted:
+            return adopted
+    if settings.get("useDefaultMusic") and os.path.isfile(DEFAULT_MUSIC):
+        return DEFAULT_MUSIC
+    return None
+
+
+def music_bin_entries():
+    items = []
+    if DESKTOP_MUSIC_BIN.is_file():
+        items.append({"name": DESKTOP_MUSIC_BIN.name, "path": str(DESKTOP_MUSIC_BIN)})
+    return items
+
+
+def read_session():
+    if not SESSION_FILE.is_file():
+        return None
+    try:
+        payload = json.loads(SESSION_FILE.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def write_session(payload):
+    if not isinstance(payload, dict):
+        return
+    try:
+        SESSION_FILE.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
 
 
 def settle_download(folder):
@@ -913,7 +1184,18 @@ def social_variants(settings):
             return (("tela", width, height),)
         fmt = settings.get("format") or "youtube"
         preset = FORMATS.get(fmt, FORMATS["youtube"])
-        names = {"youtube": "youtube", "short": "verticale", "square": "quadrato", "classic": "classico"}
+        names = {
+            "youtube": "youtube",
+            "youtube_long": "youtube",
+            "youtube_short": "verticale",
+            "instagram": "verticale",
+            "facebook_long": "quadrato",
+            "facebook_short": "verticale",
+            "tiktok": "verticale",
+            "short": "verticale",
+            "square": "quadrato",
+            "classic": "classico",
+        }
         return ((names.get(fmt, fmt), preset[0], preset[1]),)
     return (
         ("youtube", 1920, 1080),
@@ -1025,6 +1307,93 @@ def audio_chain(src, speed, volume, dst, pad_to=None, maintain_pitch=True):
     return "{0}{1}{2}".format(src, ",".join(bits), dst)
 
 
+def build_music_clips_audio(parts, settings, music_inputs, window_start, window_end, dst="[mu]"):
+    """Mix segmenti musica multipli sulla finestra di export (secondi timeline sorgente)."""
+    speed = settings["speed"]
+    hold_pitch = settings.get("maintainPitch", True)
+    vol = settings["musicVol"]
+    clips = settings.get("musicClips") or []
+    labels = []
+    for index, clip in enumerate(clips):
+        import_id = clip.get("musicImportId") or ""
+        input_index = music_inputs.get(import_id)
+        if input_index is None:
+            continue
+        vis_start = max(clip["start"], window_start)
+        vis_end = min(clip["end"], window_end)
+        if vis_end - vis_start < 0.02:
+            continue
+        src_in = clip.get("srcIn", 0) + max(0.0, vis_start - clip["start"])
+        dur = vis_end - vis_start
+        delay_out = max(0.0, vis_start - window_start) / (speed or 1)
+        tag = "[mseg{0}]".format(index)
+        bits = ["aformat=sample_rates=48000:channel_layouts=stereo"]
+        if src_in > 0.001:
+            bits.append("atrim=start={:.3f}".format(src_in))
+            bits.append("asetpts=PTS-STARTPTS")
+        bits.append("atrim=0:{:.3f}".format(dur))
+        bits.append("asetpts=PTS-STARTPTS")
+        if abs(speed - 1) > 0.001:
+            if hold_pitch:
+                bits.append("atempo={:.5f}".format(speed))
+            else:
+                bits.append("asetrate={:.3f}".format(48000 * speed))
+                bits.append("aresample=48000")
+        bits.append("volume={:.4f}".format(vol))
+        if delay_out > 0.001:
+            ms = int(round(delay_out * 1000))
+            bits.append("adelay={0}|{0}".format(ms))
+        parts.append("[{0}:a]{1}{2}".format(input_index, ",".join(bits), tag))
+        labels.append(tag)
+    if not labels:
+        return None
+    if len(labels) == 1:
+        parts.append("{0}anull{1}".format(labels[0], dst))
+        return dst
+    parts.append(
+        "{0}amix=inputs={1}:duration=longest:dropout_transition=0:normalize=0{2}".format(
+            "".join(labels), len(labels), dst
+        )
+    )
+    return dst
+
+
+def music_chain(music_index, settings, dst, pad_to=None):
+    """Musica con offset sulla timeline (trim, ritardo, velocità, volume)."""
+    speed = settings["speed"]
+    hold_pitch = settings.get("maintainPitch", True)
+    src_in = settings.get("musicSrcIn", 0) or 0
+    delay = settings.get("musicDelay", 0) or 0
+    dur = settings.get("musicDur")
+    bits = ["aformat=sample_rates=48000:channel_layouts=stereo"]
+    if src_in > 0.001:
+        bits.append("atrim=start={:.3f}".format(src_in))
+        bits.append("asetpts=PTS-STARTPTS")
+    if dur not in (None, ""):
+        try:
+            clip_dur = float(dur)
+        except (TypeError, ValueError):
+            clip_dur = 0
+        if clip_dur > 0.02:
+            bits.append("atrim=0:{:.3f}".format(clip_dur))
+            bits.append("asetpts=PTS-STARTPTS")
+    if abs(speed - 1) > 0.001:
+        if hold_pitch:
+            bits.append("atempo={:.5f}".format(speed))
+        else:
+            bits.append("asetrate={:.3f}".format(48000 * speed))
+            bits.append("aresample=48000")
+    bits.append("volume={:.4f}".format(settings["musicVol"]))
+    if delay > 0.001:
+        ms = int(round(delay * 1000))
+        bits.append("adelay={0}|{0}".format(ms))
+    if pad_to:
+        bits.append("apad")
+        bits.append("atrim=0:{:.3f}".format(pad_to))
+    label = "[{0}:a]".format(music_index)
+    return "{0}{1}{2}".format(label, ",".join(bits), dst)
+
+
 def chain(src, filters, dst):
     if not filters:
         return "{0}null{1}".format(src, dst)
@@ -1052,14 +1421,22 @@ def fade_seconds(durations, crossfade):
     return fade
 
 
-def concat_head(count, game_audio, durations=None, crossfade=0.0):
+def concat_head(count, game_audio, durations=None, crossfade=0.0, per_clip_effects=None):
     """Unisce i tratti. Con crossfade > 0 usa una dissolvenza fra un taglio e il successivo."""
     parts = []
     video_labels = []
     audio_labels = []
+    per_clip_effects = per_clip_effects or []
     for index in range(count):
         parts.append("[{0}:v]setpts=PTS-STARTPTS,setsar=1[cv{0}]".format(index))
-        video_labels.append("[cv{0}]".format(index))
+        out_v = "cv{0}".format(index)
+        fx = per_clip_effects[index] if index < len(per_clip_effects) else None
+        if fx:
+            graded = effect_filters(fx)
+            if graded:
+                out_v = "cfx{0}".format(index)
+                parts.append(chain("[cv{0}]".format(index), graded, "[{0}]".format(out_v)))
+        video_labels.append("[{0}]".format(out_v))
         if game_audio:
             parts.append(
                 "[{0}:a]aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[ca{0}]".format(
@@ -1119,6 +1496,7 @@ def build_graph(
     video_src="[0:v]",
     audio_src="[0:a]",
     caption_layers=None,
+    music_inputs=None,
 ):
     parts = []
     src = video_src
@@ -1228,27 +1606,42 @@ def build_graph(
     tail.append("setsar=1")
     parts.append(chain(current, tail, "[vout]"))
 
-    audio_out = mix_audio(parts, settings, music_index, game_audio, out_dur, warnings, audio_src)
+    audio_out = mix_audio(
+        parts, settings, music_index, game_audio, out_dur, warnings, audio_src, music_inputs=music_inputs
+    )
     return ";".join(parts), audio_out
 
 
-def mix_audio(parts, settings, music_index, game_audio, out_dur, warnings, audio_src):
+def mix_audio(parts, settings, music_index, game_audio, out_dur, warnings, audio_src, music_inputs=None):
     """Mix relativo di gioco e musica. Il ducking, se c'è, sta prima del loudnorm."""
     speed = settings["speed"]
     hold_pitch = settings.get("maintainPitch", True)
-    if game_audio and music_index is not None:
-        parts.append(audio_chain(audio_src, speed, settings["gameVol"], "[ga]", maintain_pitch=hold_pitch))
-        parts.append(
-            audio_chain(
-                "[{0}:a]".format(music_index),
-                speed,
-                settings["musicVol"],
-                "[mu]",
-                maintain_pitch=hold_pitch,
-            )
+    if settings.get("gameMuted"):
+        game_audio = False
+    music_clips = settings.get("musicClips") or []
+    use_clip_mix = bool(music_clips and music_inputs)
+    window_start = settings.get("musicWindowStart")
+    if window_start is None:
+        window_start = settings.get("trimStart", 0) or 0
+    window_end = settings.get("musicWindowEnd")
+    if window_end is None:
+        window_end = window_start + (out_dur or 0) * (speed or 1)
+    if settings.get("musicMuted"):
+        music_index = None
+        use_clip_mix = False
+    music_label = None
+    if use_clip_mix:
+        music_label = build_music_clips_audio(
+            parts, settings, music_inputs, float(window_start), float(window_end), "[mu]"
         )
+        if not music_label:
+            use_clip_mix = False
+    if game_audio and (music_index is not None or use_clip_mix):
+        parts.append(audio_chain(audio_src, speed, settings["gameVol"], "[ga]", maintain_pitch=hold_pitch))
+        if not use_clip_mix:
+            parts.append(music_chain(music_index, settings, "[mu]"))
         game_label = "[ga]"
-        music_label = "[mu]"
+        duck_music_label = "[mu]"
         if settings.get("duckMusic", True):
             if ffmpeg_has_filter("sidechaincompress"):
                 parts.append("[ga]asplit=2[ga1][gasc]")
@@ -1257,29 +1650,26 @@ def mix_audio(parts, settings, music_index, game_audio, out_dur, warnings, audio
                     "release=300:makeup=1:knee=3:detection=rms:level_sc=1[ducked]"
                 )
                 game_label = "[ga1]"
-                music_label = "[ducked]"
+                duck_music_label = "[ducked]"
             else:
                 warnings.append("La musica non è stata abbassata sul gioco.")
         parts.append(
             "{game}{music}amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]".format(
-                game=game_label, music=music_label
+                game=game_label, music=duck_music_label
             )
         )
         return "[aout]"
     if game_audio:
         parts.append(audio_chain(audio_src, speed, settings["gameVol"], "[aout]", maintain_pitch=hold_pitch))
         return "[aout]"
+    if use_clip_mix:
+        if out_dur:
+            parts.append("[mu]apad,atrim=0:{:.3f}[aout]".format(out_dur))
+        else:
+            parts.append("[mu]anull[aout]")
+        return "[aout]"
     if music_index is not None:
-        parts.append(
-            audio_chain(
-                "[{0}:a]".format(music_index),
-                speed,
-                settings["musicVol"],
-                "[aout]",
-                pad_to=out_dur,
-                maintain_pitch=hold_pitch,
-            )
-        )
+        parts.append(music_chain(music_index, settings, "[aout]", pad_to=out_dur))
         return "[aout]"
     return None
 
@@ -1288,6 +1678,69 @@ LOUD_TARGET_I = -14.0
 LOUD_TARGET_TP = -1.5
 LOUD_TARGET_LRA = 11.0
 LOUD_WARN = "Il volume non è stato normalizzato."
+LIMITER_WARN = "Il limiter di picco non è stato applicato."
+
+
+def limiter_ceiling_db(settings):
+    return num(settings, "limiterCeiling", LOUD_TARGET_TP, -6, -0.5)
+
+
+def alimiter_filter(ceiling_db):
+    limit_lin = 10 ** (float(ceiling_db) / 20.0)
+    limit_lin = max(0.0625, min(1.0, limit_lin))
+    return "alimiter=limit={:.6f}:attack=1:release=50:level=0".format(limit_lin)
+
+
+def apply_peak_limiter(ffmpeg, dest, ceiling_db, warnings):
+    """Tetto true peak sull'MP4 finale, dopo il loudnorm se c'è."""
+    dest = Path(dest)
+    if not ffmpeg_has_filter("alimiter"):
+        warnings.append(LIMITER_WARN)
+        return False
+    if not dest.is_file() or not has_audio(str(dest)):
+        return False
+    tmp = dest.with_name(dest.stem + ".lim" + dest.suffix)
+    audio_args = ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"]
+    if dest.suffix.lower() == ".webm":
+        audio_args = ["-c:a", "libopus", "-b:a", "128k"]
+    cmd = [
+        ffmpeg,
+        "-y",
+        "-hide_banner",
+        "-nostdin",
+        "-i",
+        str(dest),
+        "-map",
+        "0:v:0",
+        "-map",
+        "0:a:0",
+        "-c:v",
+        "copy",
+        "-af",
+        alimiter_filter(ceiling_db),
+    ]
+    cmd.extend(audio_args)
+    cmd.append(str(tmp))
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=900,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        if tmp.is_file():
+            tmp.unlink()
+        warnings.append(LIMITER_WARN)
+        return False
+    if proc.returncode != 0 or not tmp.is_file() or tmp.stat().st_size < 128:
+        if tmp.is_file():
+            tmp.unlink()
+        warnings.append(LIMITER_WARN)
+        return False
+    tmp.replace(dest)
+    return True
 
 
 def _loud_number(raw):
@@ -1698,7 +2151,23 @@ def encode_one(
         caption_layers.append((next_index, spec["start"], spec["end"]))
         next_index += 1
     music_index = None
-    if music_path:
+    music_inputs = {}
+    music_clips = settings.get("musicClips") or []
+    if music_clips:
+        seen = []
+        for clip in music_clips:
+            import_id = clip.get("musicImportId") or ""
+            if not import_id or import_id in seen:
+                continue
+            path = resolve_music_import(import_id)
+            if not path:
+                warnings.append("Clip musica non trovata ({0}).".format(import_id[:8]))
+                continue
+            seen.append(import_id)
+            music_inputs[import_id] = next_index
+            cmd += ["-i", path]
+            next_index += 1
+    elif music_path:
         music_index = next_index
         cmd += ["-i", music_path]
         next_index += 1
@@ -1711,7 +2180,11 @@ def encode_one(
                 break
             durations.append(max(0.0, end - start))
         head, video_src, linked_audio = concat_head(
-            count, game_audio, durations, settings.get("crossfade") or 0
+            count,
+            game_audio,
+            durations,
+            settings.get("crossfade") or 0,
+            segment_effects_list(segments),
         )
     else:
         head, video_src, linked_audio = "", "[0:v]", "[0:a]"
@@ -1729,6 +2202,7 @@ def encode_one(
         video_src,
         linked_audio or "[0:a]",
         caption_layers,
+        music_inputs=music_inputs,
     )
     if head:
         graph = head + ";" + graph
@@ -1829,7 +2303,10 @@ def run_export(job_id, video_paths, logo_path, music_path, settings, workdir):
                         continue
                     end = min(end, full)
                 if end - start >= 0.05:
-                    bounded.append((start, end, source))
+                    piece = clip_piece_dict(start, end, source)
+                    if isinstance(clip, dict) and clip.get("effects"):
+                        piece["effects"] = clip["effects"]
+                    bounded.append(piece)
             if not bounded:
                 raise RuntimeError("La timeline è vuota.")
             groups = slice_sequence(bounded, clip_len, settings["speed"])
@@ -1918,9 +2395,10 @@ def run_export(job_id, video_paths, logo_path, music_path, settings, workdir):
         any_audio = False
         for index, pieces in enumerate(groups, 1):
             clip_settings = dict(settings)
-            clip_settings["trimStart"] = pieces[0][0]
-            clip_settings["trimEnd"] = pieces[0][1]
-            if len(pieces) == 1 and pieces[0][1] is None:
+            p0_start, p0_end, _p0_src = clip_parts(pieces[0])
+            clip_settings["trimStart"] = p0_start
+            clip_settings["trimEnd"] = p0_end
+            if len(pieces) == 1 and p0_end is None:
                 out_dur = output_duration(video_path, clip_settings)
             else:
                 out_dur = pieces_output_duration(pieces, settings["speed"], video_path)
@@ -1933,7 +2411,7 @@ def run_export(job_id, video_paths, logo_path, music_path, settings, workdir):
                 for source in used_sources
                 if source < len(video_paths) and video_paths[source]
             )
-            any_audio = any_audio or game_audio
+            any_audio = any_audio or game_audio or bool(settings.get("musicClips"))
             window_end = window_cursor + (out_dur or 0)
             for variant, width, height in variants:
                 if clip_len is None:
@@ -1989,13 +2467,21 @@ def run_export(job_id, video_paths, logo_path, music_path, settings, workdir):
                     else:
                         job["message"] = "Clip {0} di {1}".format(clip_index, total)
 
+                export_settings = dict(clip_settings)
+                _spd = settings["speed"] or 1
+                export_settings["musicWindowStart"] = window_cursor * _spd
+                export_settings["musicWindowEnd"] = window_end * _spd
+                if logo_path:
+                    lx, ly = logo_xy_for_output(export_settings, width, height, logo_path)
+                    export_settings["logoX"] = lx
+                    export_settings["logoY"] = ly
                 try:
                     encode_one(
                         ffmpeg,
                         video_path,
                         logo_path,
                         music_path,
-                        clip_settings,
+                        export_settings,
                         width,
                         height,
                         dest,
@@ -2016,17 +2502,26 @@ def run_export(job_id, video_paths, logo_path, music_path, settings, workdir):
                     raise RuntimeError(
                         "Clip {0} di {1} ({2}): {3}".format(index, total, name, exc)
                     )
-                if settings.get("youtubeLoud", True) and (game_audio or music_path):
+                export_has_audio = settings.get("includeAudio", True) is not False and (
+                    game_audio or music_path or settings.get("musicClips")
+                )
+                if settings.get("youtubeLoud", True) and export_has_audio:
                     job["message"] = "Normalizzo il volume."
                     try:
                         apply_youtube_loudnorm(ffmpeg, dest, warnings)
                     except Exception:
                         warnings.append(LOUD_WARN)
+                if export_has_audio:
+                    job["message"] = "Applico il limiter."
+                    try:
+                        apply_peak_limiter(ffmpeg, dest, limiter_ceiling_db(settings), warnings)
+                    except Exception:
+                        warnings.append(LIMITER_WARN)
                 outputs.append(str(dest))
                 completed += 1
             window_cursor = window_end
 
-        if settings.get("includeAudio", True) and not any_audio and not music_path:
+        if settings.get("includeAudio", True) and not any_audio and not music_path and not settings.get("musicClips"):
             warnings.append("Il video non ha audio e non c'è musica: l'MP4 resta senza sonoro.")
         stem = clean_name(settings["outputName"])[:-4]
         if settings.get("captions"):
@@ -2681,12 +3176,119 @@ def publish_sources(paths, folder):
     return published
 
 
-def adopt_source(path):
+def adopt_source(path, kind="video"):
     IMPORTS.mkdir(parents=True, exist_ok=True)
     folder = IMPORTS / uuid.uuid4().hex
     folder.mkdir()
-    os.symlink(os.path.abspath(path), folder / "video.mp4")
+    abs_path = os.path.abspath(path)
+    if kind == "music":
+        os.symlink(abs_path, folder / "music.mp3")
+    else:
+        os.symlink(abs_path, folder / "video.mp4")
     return folder.name
+
+
+def home_file_ok(path):
+    path = os.path.realpath(os.path.expanduser(path.strip()))
+    home = os.path.realpath(os.path.expanduser("~"))
+    if not (path == home or path.startswith(home + os.sep)):
+        return None
+    if not os.path.isfile(path):
+        return None
+    return path
+
+
+def adopt_music_source(path):
+    IMPORTS.mkdir(parents=True, exist_ok=True)
+    folder = IMPORTS / uuid.uuid4().hex
+    folder.mkdir()
+    ext = os.path.splitext(path)[1].lower() or ".mp3"
+    os.symlink(os.path.abspath(path), folder / ("music" + ext))
+    return folder.name
+
+
+def resolve_music_import(import_id):
+    if not import_id or not re.fullmatch(r"[a-f0-9]{32}", import_id):
+        return None
+    folder = (IMPORTS / import_id).resolve()
+    if folder.parent != IMPORTS.resolve() or not folder.is_dir():
+        return None
+    for item in sorted(folder.iterdir()):
+        if item.is_file() and item.name.startswith("music.") and item.stat().st_size > 0:
+            return str(item)
+    return None
+
+
+def audio_content_type(file_path):
+    ext = os.path.splitext(file_path)[1].lower()
+    guessed = mimetypes.types_map.get(ext)
+    if guessed and guessed.startswith("audio/"):
+        return guessed
+    return {
+        ".mp3": "audio/mpeg",
+        ".wav": "audio/wav",
+        ".m4a": "audio/mp4",
+        ".aac": "audio/aac",
+        ".flac": "audio/flac",
+        ".ogg": "audio/ogg",
+        ".aiff": "audio/aiff",
+        ".aif": "audio/aiff",
+        ".caf": "audio/x-caf",
+    }.get(ext, "application/octet-stream")
+
+
+def _adopt_music_payload(path):
+    path = os.path.realpath(os.path.expanduser(path.strip()))
+    home = os.path.realpath(os.path.expanduser("~"))
+    if not (path == home or path.startswith(home + os.sep)):
+        raise ValueError("Percorso non consentito.")
+    if not os.path.isfile(path):
+        raise FileNotFoundError("File non trovato.")
+    ext = os.path.splitext(path)[1].lower()
+    if ext not in MUSIC_EXTENSIONS:
+        raise ValueError("Non è un file audio.")
+    import_id = adopt_music_source(path)
+    name = os.path.basename(path)
+    return {
+        "importId": import_id,
+        "id": import_id,
+        "name": name,
+        "media": "/music-media/" + import_id,
+        "duration": probe_duration(path),
+    }
+
+
+def load_boot_music_queue():
+    global PENDING_MUSIC
+    boot = TMP / "boot-music.json"
+    if not boot.is_file():
+        return
+    try:
+        raw = json.loads(boot.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        boot.unlink(missing_ok=True)
+        return
+    boot.unlink(missing_ok=True)
+    if not isinstance(raw, dict):
+        return
+    path = raw.get("path")
+    if not isinstance(path, str) or not path.strip():
+        return
+    try:
+        payload = _adopt_music_payload(path)
+    except (OSError, ValueError, FileNotFoundError):
+        return
+    with PENDING_MUSIC_LOCK:
+        PENDING_MUSIC = payload
+
+
+def take_pending_music():
+    global PENDING_MUSIC
+    load_boot_music_queue()
+    with PENDING_MUSIC_LOCK:
+        payload = PENDING_MUSIC
+        PENDING_MUSIC = None
+    return payload
 
 
 def ensure_transcriber():
@@ -3038,6 +3640,19 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
 
+    def index_html_bytes(self):
+        html = (ROOT / "index.html").read_text(encoding="utf-8")
+        doc = read_session()
+        if isinstance(doc, dict) and doc.get("vicecut") == 1:
+            payload = base64.b64encode(json.dumps(doc, ensure_ascii=False).encode("utf-8")).decode("ascii")
+            inject = (
+                '<script>window.__VICECUT_BOOT_DOC_B64__="'
+                + payload
+                + '";</script>'
+            )
+            html = html.replace("<body>", "<body>" + inject, 1)
+        return html.encode("utf-8")
+
     def send_json(self, code, payload):
         data = json.dumps(payload).encode("utf-8")
         self.send_response(code)
@@ -3050,7 +3665,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?", 1)[0]
         if path in ("/", "/index.html"):
-            data = (ROOT / "index.html").read_bytes()
+            data = self.index_html_bytes()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(data)))
@@ -3065,6 +3680,13 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.send_json(200, {"found": True, "id": recent["id"], "name": recent["name"], "media": recent["media"]})
             return
+        if path == "/api/session":
+            doc = read_session()
+            if not doc:
+                self.send_json(200, {"found": False})
+                return
+            self.send_json(200, {"found": True, "doc": doc})
+            return
         if path == "/api/defaults":
             try:
                 ffmpeg = find_ffmpeg()
@@ -3074,10 +3696,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(
                 200,
                 {
-                    "logo": os.path.isfile(DEFAULT_LOGO),
-                    "logoName": os.path.basename(DEFAULT_LOGO),
+                    "logo": os.path.isfile(default_logo_path()),
+                    "logoName": os.path.basename(default_logo_path()),
                     "music": os.path.isfile(DEFAULT_MUSIC),
                     "musicName": os.path.basename(DEFAULT_MUSIC),
+                    "musicBin": music_bin_entries(),
                     "ffmpeg": ffmpeg,
                     "drawtext": ffmpeg_has_filter("drawtext"),
                     "ytdlp": bool(find_ytdlp()),
@@ -3087,7 +3710,7 @@ class Handler(BaseHTTPRequestHandler):
             )
             return
         if path == "/default-logo":
-            self.send_known(DEFAULT_LOGO, "image/png")
+            self.send_known(default_logo_path(), "image/png")
             return
         if path == "/default-music":
             self.send_known(DEFAULT_MUSIC, "audio/mpeg")
@@ -3102,6 +3725,24 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_error(404)
                 return
             self.send_known(video, "video/mp4")
+            return
+        if path.startswith("/music-media/"):
+            import_id = path[len("/music-media/") :]
+            if "/" in import_id or not re.fullmatch(r"[a-f0-9]{32}", import_id):
+                self.send_error(404)
+                return
+            audio = resolve_music_import(import_id)
+            if not audio:
+                self.send_error(404)
+                return
+            self.send_known(audio, audio_content_type(audio))
+            return
+        if path == "/api/pending-music":
+            payload = take_pending_music()
+            if not payload:
+                self.send_json(404, {"error": "Nessuna musica in coda."})
+                return
+            self.send_json(200, payload)
             return
         if path.startswith("/api/job/"):
             job_id = path.rsplit("/", 1)[-1]
@@ -3192,6 +3833,18 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/import":
             self.import_link()
             return
+        if path == "/api/adopt-path":
+            self.adopt_path()
+            return
+        if path == "/api/adopt-music-path":
+            self.adopt_music_path()
+            return
+        if path == "/api/adopt-music-upload":
+            self.adopt_music_upload()
+            return
+        if path == "/api/session":
+            self.save_session()
+            return
         if path == "/api/scenes":
             self.scenes()
             return
@@ -3231,6 +3884,132 @@ class Handler(BaseHTTPRequestHandler):
             JOBS[job_id] = job
         threading.Thread(target=run_import, args=(job_id, url), daemon=True).start()
         self.send_json(200, {"id": job_id})
+
+    def adopt_path(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            body = json.loads(self.rfile.read(length) or b"{}")
+        except json.JSONDecodeError:
+            self.send_json(400, {"error": "Richiesta non valida."})
+            return
+        raw_path = body.get("path") if isinstance(body, dict) else ""
+        if not isinstance(raw_path, str) or not raw_path.strip():
+            self.send_json(400, {"error": "Percorso mancante."})
+            return
+        path = os.path.realpath(os.path.expanduser(raw_path.strip()))
+        home = os.path.realpath(os.path.expanduser("~"))
+        if not (path == home or path.startswith(home + os.sep)):
+            self.send_json(403, {"error": "Percorso non consentito."})
+            return
+        if not os.path.isfile(path):
+            self.send_json(404, {"error": "File non trovato."})
+            return
+        ext = os.path.splitext(path)[1].lower()
+        if ext not in {".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi"}:
+            self.send_json(400, {"error": "Non è un file video."})
+            return
+        try:
+            import_id = adopt_source(path)
+        except OSError as exc:
+            self.send_json(400, {"error": str(exc) or "Non riesco a collegare il file."})
+            return
+        name = os.path.basename(path)
+        try:
+            (IMPORTS / import_id / "title.txt").write_text(name[:180], encoding="utf-8")
+        except OSError:
+            pass
+        self.send_json(
+            200,
+            {
+                "importId": import_id,
+                "id": import_id,
+                "name": name,
+                "media": "/media/" + import_id,
+                "duration": probe_duration(path),
+            },
+        )
+
+    def save_session(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            body = json.loads(self.rfile.read(length) or b"{}")
+        except json.JSONDecodeError:
+            self.send_json(400, {"error": "Richiesta non valida."})
+            return
+        if not isinstance(body, dict) or body.get("vicecut") != 1:
+            self.send_json(400, {"error": "Sessione non valida."})
+            return
+        write_session(body)
+        self.send_json(200, {"ok": True})
+
+    def adopt_music_upload(self):
+        form = self.read_form()
+        if form is None:
+            return
+        field = field_item(form, "music")
+        if field is None or not getattr(field, "filename", None):
+            self.send_json(400, {"error": "File musica mancante."})
+            return
+        workdir = TMP / ("music-up-" + uuid.uuid4().hex[:10])
+        workdir.mkdir(parents=True, exist_ok=True)
+        try:
+            saved = save_upload(field, str(workdir), "upload")
+            if not saved or not os.path.isfile(saved) or os.path.getsize(saved) == 0:
+                self.send_json(400, {"error": "File musica non valido."})
+                return
+            ext = os.path.splitext(saved)[1].lower()
+            if ext not in MUSIC_EXTENSIONS:
+                self.send_json(400, {"error": "Non è un file audio."})
+                return
+            IMPORTS.mkdir(parents=True, exist_ok=True)
+            import_id = uuid.uuid4().hex
+            folder = IMPORTS / import_id
+            folder.mkdir()
+            dest = folder / ("music" + (ext or ".mp3"))
+            shutil.copy2(saved, dest)
+            name = os.path.basename(getattr(field, "filename", "") or "musica.mp3")
+            self.send_json(
+                200,
+                {
+                    "importId": import_id,
+                    "id": import_id,
+                    "name": name,
+                    "media": "/music-media/" + import_id,
+                    "duration": probe_duration(str(dest)),
+                },
+            )
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
+
+    def adopt_music_path(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            body = json.loads(self.rfile.read(length) or b"{}")
+        except json.JSONDecodeError:
+            self.send_json(400, {"error": "Richiesta non valida."})
+            return
+        raw_path = body.get("path") if isinstance(body, dict) else ""
+        if not isinstance(raw_path, str) or not raw_path.strip():
+            self.send_json(400, {"error": "Percorso mancante."})
+            return
+        try:
+            payload = _adopt_music_payload(raw_path)
+        except FileNotFoundError:
+            self.send_json(404, {"error": "File non trovato."})
+            return
+        except ValueError as exc:
+            code = 403 if "non consentito" in str(exc).lower() else 400
+            self.send_json(code, {"error": str(exc)})
+            return
+        except OSError as exc:
+            self.send_json(400, {"error": str(exc) or "Non riesco a collegare il file."})
+            return
+        queue = bool(body.get("queue")) if isinstance(body, dict) else False
+        if queue:
+            global PENDING_MUSIC
+            with PENDING_MUSIC_LOCK:
+                PENDING_MUSIC = payload
+        self.send_json(200, payload)
 
     def scenes(self):
         form = self.read_form()
@@ -3285,10 +4064,13 @@ class Handler(BaseHTTPRequestHandler):
             music = save_upload(field_item(form, "music"), str(workdir), "music")
             if music and os.path.getsize(music) == 0:
                 music = None
-            if not music and raw.get("useDefaultMusic") and os.path.isfile(DEFAULT_MUSIC):
-                music = DEFAULT_MUSIC
-            source = "musica"
-            path = music
+            try:
+                settings = clean_settings(raw)
+            except (ValueError, TypeError) as exc:
+                self.send_json(400, {"error": str(exc) or "Impostazioni non valide."})
+                return
+            path = resolve_music_for_settings(settings, music)
+            source = "musica" if path else ""
             if not path:
                 source = "video"
                 import_id = ""
@@ -3411,11 +4193,9 @@ class Handler(BaseHTTPRequestHandler):
             music_upload = save_upload(field_item(form, "music"), str(workdir), "music")
             logo_path = logo_upload
             if not logo_path and settings["useDefaultLogo"]:
-                logo_path = DEFAULT_LOGO
-            music_path = music_upload
-            if not music_path and settings["useDefaultMusic"]:
-                music_path = DEFAULT_MUSIC
-            if not music_path:
+                logo_path = default_logo_path()
+            music_path = resolve_music_for_settings(settings, music_upload)
+            if settings.get("musicClips"):
                 music_path = None
             if not logo_path:
                 logo_path = None
@@ -3692,6 +4472,7 @@ def main():
     EXPORTS.mkdir(parents=True, exist_ok=True)
     TMP.mkdir(parents=True, exist_ok=True)
     IMPORTS.mkdir(parents=True, exist_ok=True)
+    load_boot_music_queue()
     httpd, port = bind_server(port)
     url = "http://127.0.0.1:{0}".format(port)
     print("ViceCut in ascolto su {0}".format(url), flush=True)

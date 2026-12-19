@@ -27,8 +27,47 @@
     --chrome: #141416;
     --track-v: #2d6a8f;
     --track-a: #2d6f55;
+    --scroll-size: 7px;
+    --scroll-size-h: 6px;
+    --scroll-thumb: rgba(255, 255, 255, 0.2);
+    --scroll-thumb-hover: rgba(255, 255, 255, 0.32);
+    --scroll-track: rgba(0, 0, 0, 0.35);
+    --ui-active: #0A84FF;
+    --ui-track: rgba(0, 0, 0, 0.58);
   }
   * { box-sizing: border-box; }
+  .panel-pane,
+  .bin-scroll,
+  .inspector-body,
+  #timeScroll,
+  .sheet {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scroll-thumb) var(--scroll-track);
+  }
+  *::-webkit-scrollbar {
+    width: var(--scroll-size);
+    height: var(--scroll-size-h);
+  }
+  *::-webkit-scrollbar-track {
+    background: var(--scroll-track);
+    border-radius: 99px;
+    margin: 2px;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.14) 100%);
+    border-radius: 99px;
+    border: 0.5px solid rgba(0, 0, 0, 0.45);
+    box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.12);
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.36) 0%, rgba(255, 255, 255, 0.22) 100%);
+  }
+  *::-webkit-scrollbar-thumb:active {
+    background: rgba(255, 255, 255, 0.38);
+  }
+  *::-webkit-scrollbar-corner {
+    background: rgba(0, 0, 0, 0.28);
+  }
   html, body { height: 100%; margin: 0; }
   body {
     background: var(--bg);
@@ -343,7 +382,87 @@
     text-align: right;
     font-variant-numeric: tabular-nums;
   }
-  .prop-row input[type="range"] { width: 100%; margin-top: 4px; }
+  .prop-row input[type="range"] { width: 100%; margin-top: 6px; }
+  input[type="range"]:not(.vol-fader) {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    height: 22px;
+    --ui-fill: 50%;
+    --ui-h: 5px;
+    --ui-thumb-w: 14px;
+    --ui-thumb-h: 8px;
+  }
+  label.slider input[type="range"]:not(.vol-fader),
+  .prop-row input[type="range"] {
+    display: block;
+    margin-top: 7px;
+  }
+  input[type="range"]:not(.vol-fader)::-webkit-slider-runnable-track {
+    height: var(--ui-h);
+    border-radius: 99px;
+    border: 0.5px solid rgba(0, 0, 0, 0.55);
+    background: linear-gradient(
+      90deg,
+      var(--ui-active) 0%,
+      var(--ui-active) var(--ui-fill),
+      var(--ui-track) var(--ui-fill),
+      var(--ui-track) 100%
+    );
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.55);
+  }
+  input[type="range"]:not(.vol-fader)::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: var(--ui-thumb-w);
+    height: var(--ui-thumb-h);
+    margin-top: calc((var(--ui-h) - var(--ui-thumb-h)) / 2 - 0.5px);
+    border-radius: 99px;
+    background: linear-gradient(180deg, #ffffff 0%, #e8e8ee 55%, #d0d0d8 100%);
+    border: 0.5px solid rgba(0, 0, 0, 0.28);
+    box-shadow:
+      0 1px 2px rgba(0, 0, 0, 0.4),
+      inset 0 0.5px 0 rgba(255, 255, 255, 0.85);
+  }
+  input[type="range"]:not(.vol-fader):hover::-webkit-slider-thumb {
+    box-shadow:
+      0 1px 3px rgba(0, 0, 0, 0.45),
+      inset 0 0.5px 0 rgba(255, 255, 255, 0.9);
+  }
+  input[type="range"]:not(.vol-fader):active::-webkit-slider-thumb {
+    transform: scale(0.97);
+  }
+  input[type="range"]:not(.vol-fader):focus { outline: none; }
+  input[type="range"]:not(.vol-fader):focus-visible::-webkit-slider-thumb {
+    box-shadow:
+      0 0 0 2px rgba(10, 132, 255, 0.4),
+      0 1px 2px rgba(0, 0, 0, 0.4),
+      inset 0 0.5px 0 rgba(255, 255, 255, 0.85);
+  }
+  input[type="range"]:not(.vol-fader)::-moz-range-track {
+    height: var(--ui-h);
+    border-radius: 99px;
+    border: 0.5px solid rgba(0, 0, 0, 0.55);
+    background: var(--ui-track);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.55);
+  }
+  input[type="range"]:not(.vol-fader)::-moz-range-progress {
+    height: var(--ui-h);
+    border-radius: 99px;
+    background: var(--ui-active);
+  }
+  input[type="range"]:not(.vol-fader)::-moz-range-thumb {
+    width: var(--ui-thumb-w);
+    height: var(--ui-thumb-h);
+    border-radius: 99px;
+    border: 0.5px solid rgba(0, 0, 0, 0.28);
+    background: linear-gradient(180deg, #ffffff 0%, #e8e8ee 55%, #d0d0d8 100%);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), inset 0 0.5px 0 rgba(255, 255, 255, 0.85);
+  }
   .bin-search {
     width: 100%;
     margin: 0 0 10px;
@@ -382,6 +501,21 @@
     word-break: break-word;
   }
   .asset-meta strong { display: block; color: var(--text); font-size: 11px; font-weight: 600; }
+  .asset-card.asset-music { cursor: grab; }
+  .asset-card.asset-music:active { cursor: grabbing; }
+  .asset-put-a2 {
+    display: block;
+    width: 100%;
+    margin-top: 5px;
+    padding: 4px 6px;
+    font-size: 10px;
+    border-radius: 5px;
+    border: 0.5px solid rgba(72, 170, 210, 0.45);
+    background: rgba(72, 170, 210, 0.12);
+    color: #9edcf5;
+    cursor: pointer;
+  }
+  .asset-put-a2:hover { background: rgba(72, 170, 210, 0.22); }
   .timeline-shell {
     min-height: 0;
     flex: 1;
@@ -467,6 +601,35 @@
     font-variant-numeric: tabular-nums;
   }
   .lufs-readouts b { color: var(--text); font-weight: 600; }
+  .limiter-control {
+    flex: none;
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 0.5px solid rgba(255, 255, 255, 0.08);
+    font-size: 9px;
+    line-height: 1.45;
+    color: var(--muted);
+  }
+  .limiter-control .limiter-head {
+    font-weight: 650;
+    color: var(--text);
+    margin-bottom: 6px;
+    font-size: 10px;
+    letter-spacing: 0.02em;
+  }
+  .limiter-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .limiter-row input[type="range"] {
+    flex: 1;
+    min-width: 40px;
+  }
+  .limiter-ceiling-val {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
   .track-label {
     width: var(--label);
     flex: none;
@@ -488,7 +651,8 @@
   .track-label .trk-name.v { color: #7eb8da; }
   .track-label .trk-name.a { color: #7dcda8; }
   .track-btns { display: flex; gap: 2px; opacity: 0.75; font-size: 9px; }
-  .track-btns span {
+  .track-btns span,
+  .track-btns button.trk-mute {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -497,6 +661,161 @@
     border-radius: 3px;
     background: rgba(255, 255, 255, 0.06);
     color: var(--muted);
+  }
+  .track-btns button.trk-mute {
+    padding: 0;
+    border: none;
+    font: inherit;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .track-btns button.trk-mute.on {
+    background: rgba(255, 69, 58, 0.38);
+    color: #ffb4a9;
+    opacity: 1;
+  }
+  .track-label.track-mix {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 3px;
+    padding-top: 3px;
+    padding-bottom: 4px;
+  }
+  .track-mix-head { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; }
+  .track-mix-head .trk-name { flex: 1; }
+  .vol-fader {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    --vol-fill: 50%;
+    --vol-active: rgba(61, 188, 134, 0.82);
+    --vol-track: rgba(0, 0, 0, 0.62);
+    --vol-h: 5px;
+    --vol-thumb-w: 10px;
+    --vol-thumb-h: 12px;
+  }
+  .vol-fader.vol-fader--music { --vol-active: rgba(72, 170, 210, 0.78); }
+  .trk-fader-h.vol-fader {
+    height: 16px;
+    margin-top: 2px;
+    --vol-h: 4px;
+    --vol-thumb-w: 9px;
+    --vol-thumb-h: 11px;
+    --vol-track: rgba(0, 0, 0, 0.74);
+  }
+  .trk-fader-h.vol-fader::-webkit-slider-runnable-track {
+    border-color: rgba(0, 0, 0, 0.68);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.62), inset 0 -0.5px 0 rgba(255, 255, 255, 0.04);
+  }
+  label.slider.vol-slider {
+    margin: 10px 0;
+    padding: 8px 10px 9px;
+    border-radius: 8px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.035) 0%, rgba(0, 0, 0, 0.22) 100%);
+    border: 0.5px solid rgba(255, 255, 255, 0.07);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  }
+  label.slider.vol-slider span[id] {
+    float: right;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    font-size: 11px;
+    color: #d8d8de;
+    padding: 1px 7px;
+    border-radius: 5px;
+    background: rgba(0, 0, 0, 0.32);
+    border: 0.5px solid rgba(255, 255, 255, 0.08);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25);
+  }
+  label.slider.vol-slider input.vol-fader {
+    display: block;
+    clear: both;
+    margin-top: 8px;
+    height: 20px;
+    --vol-h: 6px;
+    --vol-thumb-w: 12px;
+    --vol-thumb-h: 14px;
+  }
+  .vol-fader::-webkit-slider-runnable-track {
+    height: var(--vol-h);
+    border-radius: 99px;
+    border: 0.5px solid rgba(0, 0, 0, 0.55);
+    background: linear-gradient(
+      90deg,
+      var(--vol-active) 0%,
+      var(--vol-active) var(--vol-fill),
+      var(--vol-track) var(--vol-fill),
+      var(--vol-track) 100%
+    );
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.55), inset 0 -0.5px 0 rgba(255, 255, 255, 0.04);
+  }
+  .vol-fader::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: var(--vol-thumb-w);
+    height: var(--vol-thumb-h);
+    margin-top: calc((var(--vol-h) - var(--vol-thumb-h)) / 2 - 0.5px);
+    border-radius: 3px;
+    background: linear-gradient(180deg, #f0f0f5 0%, #c4c4cc 38%, #94949c 100%);
+    border: 0.5px solid rgba(0, 0, 0, 0.42);
+    box-shadow:
+      0 1px 2px rgba(0, 0, 0, 0.55),
+      inset 0 0.5px 0 rgba(255, 255, 255, 0.65);
+  }
+  .vol-fader:hover::-webkit-slider-thumb {
+    background: linear-gradient(180deg, #fafafd 0%, #d6d6de 42%, #a8a8b0 100%);
+  }
+  .vol-fader:active::-webkit-slider-thumb {
+    transform: scaleY(0.96);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), inset 0 1px 2px rgba(0, 0, 0, 0.2);
+  }
+  .vol-fader:focus { outline: none; }
+  .vol-fader:focus-visible::-webkit-slider-thumb {
+    box-shadow:
+      0 0 0 2px rgba(10, 132, 255, 0.45),
+      0 1px 2px rgba(0, 0, 0, 0.55),
+      inset 0 0.5px 0 rgba(255, 255, 255, 0.65);
+  }
+  .vol-fader::-moz-range-track {
+    height: var(--vol-h);
+    border-radius: 99px;
+    border: 0.5px solid rgba(0, 0, 0, 0.55);
+    background: var(--vol-track);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.55);
+  }
+  .vol-fader::-moz-range-progress {
+    height: var(--vol-h);
+    border-radius: 99px;
+    background: var(--vol-active);
+  }
+  .vol-fader::-moz-range-thumb {
+    width: var(--vol-thumb-w);
+    height: var(--vol-thumb-h);
+    border-radius: 3px;
+    border: 0.5px solid rgba(0, 0, 0, 0.42);
+    background: linear-gradient(180deg, #f0f0f5 0%, #c4c4cc 38%, #94949c 100%);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.55), inset 0 0.5px 0 rgba(255, 255, 255, 0.65);
+  }
+  .row.row-audio-mix.is-muted .vol-fader { opacity: 0.42; }
+  .row.row-audio-mix { min-height: calc(var(--lane-h) + 10px); }
+  .row.row-audio-mix .lane { height: calc(var(--lane-h) + 10px); }
+  #laneMusic.music-drop-target,
+  #rowTrackMusic.music-drop-target #laneMusic {
+    outline: 1px dashed rgba(72, 170, 210, 0.85);
+    outline-offset: -2px;
+    background: rgba(72, 170, 210, 0.14);
+  }
+  #laneVideo.video-drop-target,
+  #laneVideo2.video-drop-target,
+  #stage.video-drop-target,
+  .timeline-shell.video-drop-target #timeScroll {
+    outline: 1px dashed rgba(126, 184, 218, 0.9);
+    outline-offset: -2px;
+    background: rgba(45, 106, 143, 0.16);
   }
   .row.row-sub { min-height: var(--lane-h-sub); }
   .row.row-sub .lane { height: var(--lane-h-sub); }
@@ -527,7 +846,11 @@
     border-right: 0.5px solid var(--line);
   }
   #playBtn.transport-play {
-    min-width: 76px;
+    min-width: 40px;
+    width: 40px;
+    padding: 0;
+    font-size: 15px;
+    line-height: 1;
     font-weight: 600;
     background: rgba(255, 255, 255, 0.1);
   }
@@ -894,6 +1217,46 @@
   }
   .monitor-head .panel-title { margin: 0; }
   .monitor-head .segment button { padding: 3px 7px; font-size: 11px; }
+  .monitor-format {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    max-width: min(100%, 520px);
+  }
+  .format-menu-label {
+    font-size: 11px;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  #outputFormatSelect {
+    min-width: 168px;
+    max-width: 220px;
+    padding: 4px 8px;
+    font-size: 11px;
+    border-radius: 6px;
+    border: 0.5px solid rgba(255, 255, 255, 0.14);
+    background: rgba(0, 0, 0, 0.35);
+    color: var(--text);
+    cursor: pointer;
+  }
+  #outputFormatSelect:focus-visible {
+    outline: 2px solid rgba(10, 132, 255, 0.45);
+    outline-offset: 1px;
+  }
+  .format-badge {
+    font-size: 11px;
+    font-weight: 600;
+    color: #d8e8ff;
+    white-space: nowrap;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: rgba(10, 132, 255, 0.16);
+    border: 0.5px solid rgba(10, 132, 255, 0.32);
+    font-variant-numeric: tabular-nums;
+  }
   .stage-wrap { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 8px 12px 4px; }
   .stage {
     position: relative;
@@ -986,8 +1349,13 @@
   .tabs { display: flex; flex-wrap: wrap; width: 100%; gap: 2px; margin: 0; }
   .tabs button { padding: 5px 7px; font-size: 11px; flex: 1 1 auto; min-width: 0; }
   .panel[hidden] { display: none !important; }
-  label.slider, .field { display: block; margin: 8px 0; color: var(--muted); }
-  label.slider input, .field input, .field select { width: 100%; margin-top: 4px; color: var(--text); }
+  label.slider, .field { display: block; margin: 8px 0; color: var(--muted); font-size: 12px; }
+  label.slider input:not([type="range"]), .field input:not([type="range"]), .field select { width: 100%; margin-top: 4px; color: var(--text); }
+  label.slider span[id] {
+    font-variant-numeric: tabular-nums;
+    color: rgba(235, 235, 240, 0.92);
+    font-weight: 600;
+  }
   .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   #status { margin: 8px 0 0; white-space: pre-wrap; word-break: break-word; min-height: 1.2em; }
   #status.ok { color: var(--ok); }
@@ -1040,6 +1408,17 @@
     border-color: transparent;
     box-shadow: 0 1px 1px rgba(0, 0, 0, 0.28), inset 0 0 0 0.5px rgba(255, 255, 255, 0.14);
   }
+  .logo-corner-seg {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+    margin: 6px 0 4px;
+  }
+  .logo-corner-seg button {
+    flex: 1 1 46%;
+    font-size: 11px;
+    padding: 5px 6px;
+  }
   .confirm-copy { color: var(--caution); }
   #timeScroll { flex: 1; overflow: auto; position: relative; }
   #timeInner { position: relative; min-width: 100%; }
@@ -1076,7 +1455,20 @@
   }
   .clip.audio { background: linear-gradient(180deg, #348564 0%, #245e48 100%); pointer-events: none; }
   .clip.span { background: linear-gradient(180deg, #6a5638 0%, #4d3f2a 100%); pointer-events: none; }
-  .clip.music { background: linear-gradient(180deg, #6b4a88 0%, #4a3460 100%); }
+  .clip.music {
+    background: linear-gradient(180deg, #6b4a88 0%, #4a3460 100%);
+    cursor: grab;
+    top: 3px; bottom: 3px;
+    min-width: 0;
+    z-index: 2;
+    overflow: visible;
+  }
+  .clip.music b {
+    position: sticky;
+    left: 4px;
+    max-width: none;
+  }
+  .clip.music:active { cursor: grabbing; }
   .clip.title { background: linear-gradient(180deg, #84713a 0%, #5e5028 100%); }
   .clip.on { outline: 2px solid var(--blue); outline-offset: -1px; z-index: 1; }
   .clip b { font-weight: 600; padding: 0 8px; white-space: nowrap; overflow: hidden; text-shadow: 0 1px 1px rgba(0, 0, 0, 0.45); }
@@ -1234,7 +1626,13 @@
         <button type="button" id="snapBtn" class="ghost on" title="Calamita (S)" style="width:100%;margin-top:8px">Calamita</button>
       </div>
       <div class="panel-pane" data-source-pane="mixer" hidden>
-        <p class="note">Volume gioco: <span id="gameVolValMixer">0,90</span> · Volume musica in Proprietà → Audio.</p>
+        <label class="slider vol-slider">Volume gioco (A1) <span id="gameVolValMixer">0,90</span>
+          <input class="vol-fader vol-fader--game" id="gameVolMixer" type="range" min="0" max="1" step="0.01" value="0.9" title="Volume audio gioco">
+        </label>
+        <label class="slider vol-slider">Volume musica (A2) <span id="musicVolValMixer">0,16</span>
+          <input class="vol-fader vol-fader--music" id="musicVolMixer" type="range" min="0" max="1" step="0.01" value="0.16" title="Volume musica">
+        </label>
+        <p class="note">Stessi livelli di Proprietà → Audio e dei fader su A1/A2 in timeline. Il pulsante M su ogni traccia muta solo quella traccia in anteprima e in export.</p>
       </div>
       <div class="panel-pane" data-source-pane="meta" hidden>
         <p class="note" id="sourceMetaNote">Nessun file sorgente caricato.</p>
@@ -1244,11 +1642,17 @@
     <section class="nle-panel monitor">
       <div class="monitor-head panel-tabbar">
         <span class="tab-label on">Programma</span>
-        <div class="segment" id="shapeSeg" role="group" aria-label="Formato anteprima" style="margin-left:auto">
-          <button type="button" data-format="youtube" class="on">16:9</button>
-          <button type="button" data-format="short">9:16</button>
-          <button type="button" data-format="square">1:1</button>
-          <button type="button" data-format="classic">4:3</button>
+        <div class="monitor-format" role="group" aria-label="Formato output">
+          <label class="format-menu-label" for="outputFormatSelect">Formato</label>
+          <select id="outputFormatSelect" title="Formato e dimensioni export">
+            <option value="youtube_long">Long YouTube</option>
+            <option value="youtube_short">Short YouTube</option>
+            <option value="instagram">Instagram</option>
+            <option value="facebook_long">Long Facebook</option>
+            <option value="facebook_short">Short Facebook</option>
+            <option value="tiktok">TikTok</option>
+          </select>
+          <span id="outputFormatBadge" class="format-badge" aria-live="polite">Long YouTube · 1920×1080</span>
         </div>
       </div>
       <div class="stage-wrap">
@@ -1288,7 +1692,7 @@
           <div class="transport">
             <button type="button" class="ghost" id="markInBtn" title="Punto ingresso (I)">|&lt;</button>
             <button type="button" class="ghost" id="stepBackBtn" title="Indietro">◀</button>
-            <button type="button" id="playBtn" class="transport-play">Riproduci</button>
+            <button type="button" id="playBtn" class="transport-play" aria-label="Play" title="Play / Pausa (barra spaziatrice)">▶</button>
             <button type="button" class="ghost" id="stepFwdBtn" title="Avanti">▶</button>
             <button type="button" class="ghost" id="markOutBtn" title="Punto uscita (O)">&gt;|</button>
           </div>
@@ -1416,15 +1820,16 @@
         <label class="check"><input id="fxFlash" type="checkbox"> Lampo iniziale</label>
         <label class="check"><input id="fxStabilize" type="checkbox"> Stabilizza</label>
         <label class="check"><input id="fxBlur" type="checkbox"> Sfocatura</label>
+        <p class="note">Con un taglio video selezionato, gli effetti si applicano solo a quel taglio (anche in export). Senza selezione, valgono per tutta la sequenza.</p>
         <p class="note">La sfocatura è l'effetto di OpenCut. Lo stabilizzatore è quello di ffmpeg, non un plugin ottico.</p>
       </div>
       <div class="panel" data-panel="audio" hidden>
         <label class="check"><input id="duckMusic" type="checkbox" checked> Abbassa la musica sul gioco</label>
-        <label class="slider">Volume gioco <span id="gameVolVal">0,90</span>
-          <input id="gameVol" type="range" min="0" max="1" step="0.01" value="0.9">
+        <label class="slider vol-slider">Volume gioco <span id="gameVolVal">0,90</span>
+          <input class="vol-fader vol-fader--game" id="gameVol" type="range" min="0" max="1" step="0.01" value="0.9">
         </label>
-        <label class="slider">Volume musica <span id="musicVolVal">0,16</span>
-          <input id="musicVol" type="range" min="0" max="1" step="0.01" value="0.16">
+        <label class="slider vol-slider">Volume musica <span id="musicVolVal">0,16</span>
+          <input class="vol-fader vol-fader--music" id="musicVol" type="range" min="0" max="1" step="0.01" value="0.16">
         </label>
         <label class="check"><input id="maintainPitch" type="checkbox" checked> Mantieni l'intonazione</label>
         <p class="note">L'audio del gioco resta attaccato ai tagli video. La musica è una traccia a parte. I volumi mescolano le due tracce: in export, se è acceso, il file arriva vicino a −14 LUFS. La musica si abbassa solo quando c'è anche l'audio del gioco.</p>
@@ -1544,6 +1949,13 @@
         <button id="pickLogo" class="btn" type="button">Scegli logo</button>
         <input id="logoFile" type="file" accept="image/png,image/*" hidden>
         <p class="note" id="logoNote">Nessun logo</p>
+        <p class="note">Angolo o trascina il logo sull'anteprima.</p>
+        <div class="segment logo-corner-seg" id="logoCornerSeg" role="group" aria-label="Posizione logo">
+          <button type="button" data-corner="tl">Alto sinistra</button>
+          <button type="button" data-corner="tr">Alto destra</button>
+          <button type="button" data-corner="bl">Basso sinistra</button>
+          <button type="button" data-corner="br" class="on">Basso destra</button>
+        </div>
         <label class="check" id="defaultLogoWrap" hidden>
           <input id="useDefaultLogo" type="checkbox">
           <span>Logo sulla Scrivania: <span id="defaultLogoName"></span></span>
@@ -1573,6 +1985,7 @@
           <button id="whisperCaptionBtn" class="btn" type="button">Whisper locale</button>
           <button id="clearCaptions" class="btn" type="button">Togli sottotitoli</button>
           <button id="importSrt" class="btn" type="button">Importa SRT</button>
+          <button id="exportSrt" class="btn" type="button">Esporta SRT</button>
         </div>
         <input id="srtFile" type="file" accept=".srt,text/plain,.vtt" hidden>
         <p class="note" id="whisperNote">Whisper trascrive sul Mac senza inviare il video in rete. Serve whisper-cpp: brew install whisper-cpp e un modello (variabile WHISPER_MODEL).</p>
@@ -1655,8 +2068,8 @@
                 <div class="row row-head"><div class="track-label"><span class="trk-name">Tempo</span></div><div class="lane ruler" id="ruler"></div></div>
         <div class="row row-alt"><div class="track-label"><span class="trk-name v">V2</span><span class="track-btns"><span>🔒</span><span>👁</span><span>M</span><span>S</span></span></div><div class="lane" id="laneVideo2"></div></div>
         <div class="row row-main row-main"><div class="track-label"><span class="trk-name v">V1</span><span class="track-btns"><span>🔒</span><span>👁</span><span>M</span><span>S</span></span></div><div class="lane" id="laneVideo"></div></div>
-        <div class="row row-alt"><div class="track-label"><span class="trk-name a">A1</span><span class="track-btns"><span>🔒</span><span>👁</span><span>M</span><span>S</span></span></div><div class="lane" id="laneAudio"></div></div>
-        <div class="row "><div class="track-label"><span class="trk-name a">A2</span><span class="track-btns"><span>🔒</span><span>👁</span><span>M</span><span>S</span></span></div><div class="lane" id="laneMusic"></div></div>
+        <div class="row row-alt row-audio-mix" id="rowTrackGame"><div class="track-label track-mix"><div class="track-mix-head"><span class="trk-name a">A1</span><span class="track-btns"><span>🔒</span><span>👁</span><button type="button" class="trk-mute" data-track="game" title="Muta A1 (audio gioco)" aria-pressed="false">M</button><span>S</span></span></div><input class="trk-fader-h vol-fader vol-fader--game" id="trackGameVol" type="range" min="0" max="1" step="0.01" value="0.9" title="Volume gioco"></div><div class="lane" id="laneAudio"></div></div>
+        <div class="row row-audio-mix" id="rowTrackMusic"><div class="track-label track-mix"><div class="track-mix-head"><span class="trk-name a">A2</span><span class="track-btns"><span>🔒</span><span>👁</span><button type="button" class="trk-mute" data-track="music" title="Muta A2 (musica)" aria-pressed="false">M</button><span>S</span></span></div><input class="trk-fader-h vol-fader vol-fader--music" id="trackMusicVol" type="range" min="0" max="1" step="0.01" value="0.16" title="Volume musica"></div><div class="lane" id="laneMusic"></div></div>
         <div class="row row-alt row-sub"><div class="track-label"><span class="trk-name a">Sottotitoli</span><span class="track-btns"><span>🔒</span><span>👁</span><span>M</span><span>S</span></span></div><div class="lane" id="laneCaptions"></div></div>
         <div class="row row-sub"><div class="track-label"><span class="trk-name a">Titolo</span><span class="track-btns"><span>🔒</span><span>👁</span><span>M</span><span>S</span></span></div><div class="lane" id="laneTitle"></div></div>
         <div class="row row-alt row-sub"><div class="track-label"><span class="trk-name a">Logo</span><span class="track-btns"><span>🔒</span><span>👁</span><span>M</span><span>S</span></span></div><div class="lane" id="laneLogo"></div></div>
@@ -1679,6 +2092,14 @@
           <div><b>S</b> (Breve): <span id="lufsS">—</span> LUFS</div>
           <div><b>I</b> (Integrato): <span id="lufsI">—</span> LUFS</div>
           <div><b>TP</b> (True Peak): <span id="lufsTP">—</span> dBTP</div>
+        </div>
+        <div class="limiter-control" id="limiterPanel">
+          <div class="limiter-head">Limiter</div>
+          <div class="limiter-row">
+            <span>Tetto</span>
+            <input id="limiterCeiling" type="range" min="-6" max="-0.5" step="0.1" value="-1.5" title="Tetto true peak in anteprima ed export">
+            <span class="limiter-ceiling-val"><span id="limiterCeilingVal">−1,5</span> dBTP</span>
+          </div>
         </div>
       </div>
     </aside>
@@ -1710,18 +2131,72 @@
 </div>
 <audio id="musicEl" preload="auto"></audio>
 <script>
-const LABEL = 108;
+const LABEL = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--label")) || 132;
+const LOGO_MARGIN = 0.03;
+const OUTPUT_PRESETS = {
+  youtube_long: { label: "Long YouTube", w: 1920, h: 1080, stage: "youtube" },
+  youtube_short: { label: "Short YouTube", w: 1080, h: 1920, stage: "short" },
+  instagram: { label: "Instagram", w: 1080, h: 1920, stage: "short" },
+  facebook_long: { label: "Long Facebook", w: 1080, h: 1080, stage: "square" },
+  facebook_short: { label: "Short Facebook", w: 1080, h: 1920, stage: "short" },
+  tiktok: { label: "TikTok", w: 1080, h: 1920, stage: "short" },
+};
+const LEGACY_PREVIEW_FORMATS = {
+  youtube: [1920, 1080, "youtube"],
+  short: [1080, 1920, "short"],
+  square: [1080, 1080, "square"],
+  classic: [1440, 1080, "classic"],
+};
+const LEGACY_FORMAT_MAP = {
+  youtube: "youtube_long",
+  short: "youtube_short",
+  square: "facebook_long",
+};
+function outputPresetKey(fmt) {
+  if (OUTPUT_PRESETS[fmt]) return fmt;
+  if (LEGACY_FORMAT_MAP[fmt]) return LEGACY_FORMAT_MAP[fmt];
+  return "youtube_long";
+}
+function formatPreset(fmt) {
+  if (OUTPUT_PRESETS[fmt]) return OUTPUT_PRESETS[fmt];
+  const mapped = LEGACY_FORMAT_MAP[fmt];
+  if (mapped) return OUTPUT_PRESETS[mapped];
+  const legacy = LEGACY_PREVIEW_FORMATS[fmt];
+  if (legacy) {
+    return { label: fmt, w: legacy[0], h: legacy[1], stage: legacy[2] };
+  }
+  return OUTPUT_PRESETS.youtube_long;
+}
+function previewStageClass(fmt) {
+  return formatPreset(fmt).stage;
+}
+function previewOutputSize() {
+  const cw = Number(edit.canvasW) || 0;
+  const ch = Number(edit.canvasH) || 0;
+  if (cw > 0 && ch > 0) return { w: cw, h: ch };
+  const preset = formatPreset(previewFormat);
+  return { w: preset.w, h: preset.h };
+}
+function syncOutputFormatUi() {
+  const select = document.getElementById("outputFormatSelect");
+  const badge = document.getElementById("outputFormatBadge");
+  if (!select || !badge) return;
+  const key = outputPresetKey(previewFormat);
+  const preset = formatPreset(previewFormat);
+  if (OUTPUT_PRESETS[key]) select.value = key;
+  badge.textContent = preset.label + " · " + preset.w + "×" + preset.h;
+}
 const edit = {
-  logoX: 0.03, logoY: 0.03, logoW: 0.18,
+  logoX: 0.79, logoY: 0.65, logoW: 0.18, logoCorner: "br",
   textX: 0.08, textY: 0.72, textSize: 0.06, text: "",
-  gameVol: 0.9, musicVol: 0.16, speed: 1,
+  gameVol: 0.9, musicVol: 0.16, gameMuted: false, musicMuted: false, speed: 1,
   hflip: false, fadeIn: 0, fadeOut: 0,
   brightness: 0, contrast: 1, saturation: 1,
   gradeLift: 0, gradeGamma: 0, gradeGain: 0, gradeTemp: 0, gradeTint: 0,
   color: "none",
   blurBg: false, fit: "crop", bgColor: "#111111", textColor: "#ffffff",
   crossfade: 0, maintainPitch: true, includeAudio: true,
-  youtubeLoud: true, duckMusic: true,
+  youtubeLoud: true, duckMusic: true, limiterCeiling: -1.5,
   quality: "high", exportScope: "social", container: "mp4", canvasW: 0, canvasH: 0,
   effects: { vignette: false, sharp: false, grain: false, cinema: false, glitch: false, flash: false, stabilize: false, blur: false },
   useDefaultLogo: false, useDefaultMusic: false,
@@ -1763,10 +2238,79 @@ let angles = [];
 let loadingMain = false;
 let defaults = { logo: false, music: false };
 let musicKey = "";
+let musicClip = null;
+let musicClips = [];
+let musicElLoadedKey = "";
+let musicElLoading = null;
+let musicAdoptId = "";
+let musicAdoptName = "";
+let pendingMusicStart = null;
+let sessionTimer = null;
+const MUSIC_PATH_DRAG = "application/x-vicecut-music-path";
+const VIDEO_PATH_DRAG = "application/x-vicecut-video-path";
 let videoUrl = "";
+const LOCAL_ADOPT_BYTES = 64 * 1024 * 1024;
+const adoptNotifications = [];
+let adoptWait = null;
+function isVideoFile(file) {
+  if (!file) return false;
+  if (file.type && file.type.startsWith("video/")) return true;
+  return /\.(mp4|mov|m4v|webm|mkv|avi)$/i.test(file.name || "");
+}
+function fulfillVideoAdopt(info) {
+  if (!info || !info.media) return false;
+  adoptWait = null;
+  openDownloaded(info);
+  return true;
+}
+window.vicecutAdoptPath = function (info) {
+  if (!info || !info.media) return;
+  adoptNotifications.push(info);
+  if (!adoptWait || !adoptWait.name || adoptWait.name === info.name) {
+    fulfillVideoAdopt(info);
+  }
+};
+window.vicecutAdoptMusicPath = async function (info) {
+  if (!info || !info.media) return;
+  const start = info.start != null ? Number(info.start) : null;
+  assignMusicFromAdoptInfo(info, Number.isFinite(start) ? start : null);
+};
+function vicecutNativeSaveAvailable() {
+  return !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.vicecutSave);
+}
+let vicecutNativeSaveWait = null;
+window.vicecutSaveComplete = function (result) {
+  const waiter = vicecutNativeSaveWait;
+  vicecutNativeSaveWait = null;
+  if (waiter) waiter(result || { cancelled: true, native: true });
+};
+function vicecutNativeSaveRequest(payload) {
+  return new Promise((resolve) => {
+    if (!vicecutNativeSaveAvailable()) {
+      resolve({ cancelled: true, native: false });
+      return;
+    }
+    vicecutNativeSaveWait = resolve;
+    window.webkit.messageHandlers.vicecutSave.postMessage(payload);
+  });
+}
+async function vicecutPromptSaveText(text, name) {
+  const result = await vicecutNativeSaveRequest({ action: "saveText", text, name });
+  if (result.error) setStatus(result.error, "bad");
+  return result;
+}
+async function vicecutPromptSavePath(sourcePath, name) {
+  const result = await vicecutNativeSaveRequest({ action: "savePath", sourcePath, name });
+  if (result.error) setStatus(result.error, "bad");
+  return result;
+}
+function interchangeBaseName() {
+  const raw = (document.getElementById("outputName").value || "nightinvice.mp4").trim();
+  return raw.replace(/\.[^.]+$/, "") || "nightinvice";
+}
 let importedId = "";
 let importedName = "";
-let previewFormat = "youtube";
+let previewFormat = "youtube_long";
 let clips = [];
 let nextId = 1;
 let playhead = 0;
@@ -1782,7 +2326,31 @@ let previewMuted = false;
 let future = [];
 let audioCtx = null;
 let audioAnalyser = null;
+let audioLimiter = null;
 let audioTried = false;
+const LIMITER_CEILING_DEFAULT = -1.5;
+function limiterCeilingDb() {
+  const v = Number(edit.limiterCeiling);
+  if (!Number.isFinite(v)) return LIMITER_CEILING_DEFAULT;
+  return Math.max(-6, Math.min(-0.5, v));
+}
+function formatLimiterCeilingDb(v) {
+  const t = comma(v, 1);
+  return t.startsWith("-") ? "−" + t.slice(1) : t;
+}
+function updateAudioLimiter() {
+  if (!audioLimiter) return;
+  const ceiling = limiterCeilingDb();
+  audioLimiter.threshold.value = ceiling;
+  audioLimiter.knee.value = 0;
+  audioLimiter.ratio.value = 20;
+  audioLimiter.attack.value = 0.001;
+  audioLimiter.release.value = 0.08;
+}
+function refreshLimiterUi() {
+  const val = document.getElementById("limiterCeilingVal");
+  if (val) val.textContent = formatLimiterCeilingDb(limiterCeilingDb());
+}
 let meterBuf = null;
 let lastFrame = performance.now();
 
@@ -1868,7 +2436,7 @@ function formatTC(seconds) {
 }
 function snapshot() {
   return JSON.stringify({
-    clips, edit, playhead, selectedId, captions, texts, shapes, markers,
+    clips, edit, playhead, selectedId, captions, texts, shapes, markers, musicClip, musicClips,
     nextTextId, nextShapeId, nextMarkerId, selectedTextId, selectedShapeId, selectedCaption, selectedMarkerId
   });
 }
@@ -1876,6 +2444,24 @@ function remember() {
   history.push(snapshot());
   if (history.length > 80) history.shift();
   future = [];
+  scheduleSessionSave();
+}
+function scheduleSessionSave() {
+  if (sessionTimer) clearTimeout(sessionTimer);
+  sessionTimer = setTimeout(() => {
+    sessionTimer = null;
+    persistSession();
+  }, 900);
+}
+function persistSession() {
+  const doc = buildProjectDocument();
+  const hasMusic = Boolean(musicAdoptId || fileLabel("musicFile") || (edit.useDefaultMusic && defaults.music) || musicClip || musicClips.length);
+  if (!projectHasContent() && !hasMusic) return;
+  fetch("/api/session", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(doc)
+  }).catch(() => {});
 }
 function restore(raw) {
   const data = JSON.parse(raw);
@@ -1894,8 +2480,13 @@ function restore(raw) {
   selectedShapeId = data.selectedShapeId || null;
   selectedCaption = data.selectedCaption == null ? null : data.selectedCaption;
   selectedMarkerId = data.selectedMarkerId || null;
+  musicClip = data.musicClip || null;
+  musicClips = Array.isArray(data.musicClips) ? data.musicClips.map((c) => ({ ...c })) : [];
+  normalizeMusicClipsFromLegacy();
   if (!edit.fit) edit.fit = edit.blurBg ? "blur" : "crop";
   if (!edit.effects.blur) edit.effects.blur = false;
+  if (edit.gameMuted == null) edit.gameMuted = false;
+  if (edit.musicMuted == null) edit.musicMuted = false;
   if (edit.gradeLift == null) edit.gradeLift = 0;
   if (edit.gradeGamma == null) edit.gradeGamma = 0;
   if (edit.gradeGain == null) edit.gradeGain = 0;
@@ -1920,6 +2511,19 @@ function redo() {
 }
 function selectedClip() {
   return clips.find((clip) => clip.id === selectedId) || null;
+}
+function emptyEffects() {
+  return { vignette: false, sharp: false, grain: false, cinema: false, glitch: false, flash: false, stabilize: false, blur: false };
+}
+function clipHasOwnEffects(clip) {
+  return Boolean(clip && clip.effects && Object.values(clip.effects).some(Boolean));
+}
+function effectsForClip(clip) {
+  if (clipHasOwnEffects(clip)) return Object.assign(emptyEffects(), clip.effects);
+  return edit.effects;
+}
+function previewEffects() {
+  return effectsForClip(clipAt(playhead));
 }
 function selectedText() {
   return texts.find((item) => item.id === selectedTextId) || null;
@@ -1992,6 +2596,9 @@ function readFields() {
   edit.includeAudio = document.getElementById("includeAudio").checked;
   edit.youtubeLoud = document.getElementById("youtubeLoud").checked;
   edit.duckMusic = document.getElementById("duckMusic").checked;
+  edit.limiterCeiling = Number(document.getElementById("limiterCeiling").value);
+  updateAudioLimiter();
+  refreshLimiterUi();
   edit.quality = document.getElementById("quality").value;
   edit.exportScope = document.getElementById("exportScope").value;
   edit.container = document.getElementById("container").value;
@@ -2007,11 +2614,15 @@ function readFields() {
     edit.textSize = Number(document.getElementById("titleSize").value) / 100;
     edit.text = phrase;
   }
-  edit.gameVol = Number(document.getElementById("gameVol").value);
-  edit.musicVol = Number(document.getElementById("musicVol").value);
+  const gameVolIds = ["gameVol", "trackGameVol", "gameVolMixer"];
+  const musicVolIds = ["musicVol", "trackMusicVol", "musicVolMixer"];
+  const activeGame = gameVolIds.map((id) => document.getElementById(id)).find((el) => el && document.activeElement === el);
+  const activeMusic = musicVolIds.map((id) => document.getElementById(id)).find((el) => el && document.activeElement === el);
+  edit.gameVol = Number((activeGame || document.getElementById("gameVol")).value);
+  edit.musicVol = Number((activeMusic || document.getElementById("musicVol")).value);
   edit.useDefaultLogo = document.getElementById("useDefaultLogo").checked;
   edit.useDefaultMusic = document.getElementById("useDefaultMusic").checked;
-  edit.effects = {
+  const fx = {
     vignette: document.getElementById("fxVignette").checked,
     sharp: document.getElementById("fxSharp").checked,
     grain: document.getElementById("fxGrain").checked,
@@ -2021,11 +2632,21 @@ function readFields() {
     stabilize: document.getElementById("fxStabilize").checked,
     blur: document.getElementById("fxBlur").checked
   };
+  const clip = selectedClip();
+  if (clip) clip.effects = fx;
+  else edit.effects = fx;
 }
 function writeFields() {
+  try {
+    writeFieldsInner();
+  } catch (error) {
+    console.error(error);
+  }
+}
+function writeFieldsInner() {
   const set = (id, value) => {
     const el = document.getElementById(id);
-    if (document.activeElement !== el) el.value = value;
+    if (el && document.activeElement !== el) el.value = value;
   };
   set("speed", edit.speed);
   set("fadeIn", edit.fadeIn);
@@ -2044,22 +2665,29 @@ function writeFields() {
   set("titleText", liveText ? liveText.text : edit.text);
   set("gameVol", edit.gameVol);
   set("musicVol", edit.musicVol);
+  set("trackGameVol", edit.gameVol);
+  set("trackMusicVol", edit.musicVol);
+  set("gameVolMixer", edit.gameVol);
+  set("musicVolMixer", edit.musicVol);
   document.getElementById("color").value = edit.color;
   document.getElementById("hflip").checked = edit.hflip;
   document.getElementById("useDefaultLogo").checked = edit.useDefaultLogo;
   document.getElementById("useDefaultMusic").checked = edit.useDefaultMusic;
-  document.getElementById("fxVignette").checked = edit.effects.vignette;
-  document.getElementById("fxSharp").checked = edit.effects.sharp;
-  document.getElementById("fxGrain").checked = edit.effects.grain;
-  document.getElementById("fxCinema").checked = edit.effects.cinema;
-  document.getElementById("fxGlitch").checked = edit.effects.glitch;
-  document.getElementById("fxFlash").checked = edit.effects.flash;
-  document.getElementById("fxStabilize").checked = !!edit.effects.stabilize;
-  document.getElementById("fxBlur").checked = !!edit.effects.blur;
+  const fxUi = effectsForClip(selectedClip());
+  document.getElementById("fxVignette").checked = fxUi.vignette;
+  document.getElementById("fxSharp").checked = fxUi.sharp;
+  document.getElementById("fxGrain").checked = fxUi.grain;
+  document.getElementById("fxCinema").checked = fxUi.cinema;
+  document.getElementById("fxGlitch").checked = fxUi.glitch;
+  document.getElementById("fxFlash").checked = fxUi.flash;
+  document.getElementById("fxStabilize").checked = !!fxUi.stabilize;
+  document.getElementById("fxBlur").checked = !!fxUi.blur;
   document.getElementById("maintainPitch").checked = edit.maintainPitch !== false;
   document.getElementById("includeAudio").checked = edit.includeAudio !== false;
   document.getElementById("youtubeLoud").checked = edit.youtubeLoud !== false;
   document.getElementById("duckMusic").checked = edit.duckMusic !== false;
+  set("limiterCeiling", edit.limiterCeiling != null ? edit.limiterCeiling : LIMITER_CEILING_DEFAULT);
+  refreshLimiterUi();
   document.getElementById("bgColor").value = edit.bgColor || "#111111";
   document.getElementById("textColor").value = (selectedText() && selectedText().color) || edit.textColor || "#ffffff";
   document.getElementById("quality").value = edit.quality || "high";
@@ -2079,6 +2707,8 @@ function writeFields() {
   if (cue && document.activeElement !== document.getElementById("captionText")) {
     document.getElementById("captionText").value = cue.text;
   }
+  paintAllVolFaders();
+  paintAllUiRanges();
   renderMarkers();
 }
 function syncSegments() {
@@ -2121,23 +2751,106 @@ function lookIsIdentity(look) {
   return !look || look === "saturate(1) brightness(1) contrast(1)";
 }
 function videoFilter() {
+  const fx = previewEffects();
   const bits = [];
   if (edit.color === "bw") bits.push("grayscale(1)");
   else bits.push("saturate(" + edit.saturation + ")");
   if (edit.color === "warm") bits.push("sepia(0.35)");
   if (edit.color === "cool") bits.push("hue-rotate(190deg) saturate(0.85)");
-  const contrast = edit.contrast * (edit.effects.sharp ? 1.06 : 1);
+  const contrast = edit.contrast * (fx.sharp ? 1.06 : 1);
   bits.push("brightness(" + (1 + edit.brightness) + ")");
   bits.push("contrast(" + contrast + ")");
-  if (edit.effects.blur) bits.push("blur(2px)");
+  if (fx.blur) bits.push("blur(2px)");
   const grade = gradePreviewFilter();
   if (grade) bits.push(grade);
   const look = bits.join(" ");
   if (lookIsIdentity(look)) return "";
   return look;
 }
+function clamp01(value) {
+  return Math.max(0, Math.min(1, Number(value) || 0));
+}
+const VOL_FADER_IDS = ["gameVol", "musicVol", "trackGameVol", "trackMusicVol", "gameVolMixer", "musicVolMixer"];
+function paintVolFader(el) {
+  if (!el || el.type !== "range") return;
+  const min = Number(el.min);
+  const max = Number(el.max);
+  const lo = Number.isFinite(min) ? min : 0;
+  const hi = Number.isFinite(max) ? max : 1;
+  const span = hi - lo || 1;
+  const pct = ((Number(el.value) - lo) / span) * 100;
+  el.style.setProperty("--vol-fill", Math.max(0, Math.min(100, pct)).toFixed(2) + "%");
+}
+function paintAllVolFaders() {
+  VOL_FADER_IDS.forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) paintVolFader(el);
+  });
+}
+function paintUiRange(el) {
+  if (!el || el.type !== "range" || el.classList.contains("vol-fader")) return;
+  const min = Number(el.min);
+  const max = Number(el.max);
+  const lo = Number.isFinite(min) ? min : 0;
+  const hi = Number.isFinite(max) ? max : 100;
+  const span = hi - lo || 1;
+  const pct = ((Number(el.value) - lo) / span) * 100;
+  el.style.setProperty("--ui-fill", Math.max(0, Math.min(100, pct)).toFixed(2) + "%");
+}
+function paintAllUiRanges() {
+  document.querySelectorAll('input[type="range"]:not(.vol-fader)').forEach((el) => paintUiRange(el));
+}
+document.addEventListener("input", (event) => {
+  const t = event.target;
+  if (t && t.type === "range" && !t.classList.contains("vol-fader")) paintUiRange(t);
+});
+function syncVolumeSliders(kind) {
+  const game = kind === "game";
+  const vol = clamp01(game ? edit.gameVol : edit.musicVol);
+  if (game) edit.gameVol = vol;
+  else edit.musicVol = vol;
+  const ids = game
+    ? ["gameVol", "trackGameVol", "gameVolMixer"]
+    : ["musicVol", "trackMusicVol", "musicVolMixer"];
+  ids.forEach((id) => {
+    const el = document.getElementById(id);
+    if (el && document.activeElement !== el) el.value = String(vol);
+    if (el) paintVolFader(el);
+  });
+  const valIds = game ? ["gameVolVal", "gameVolValMixer"] : ["musicVolVal", "musicVolValMixer"];
+  valIds.forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = comma(vol, 2);
+  });
+}
+function applyAudioLevels() {
+  vid.volume = clamp01(edit.gameVol);
+  if (musicEl) musicEl.volume = clamp01(edit.musicVol);
+  const gameOff = previewMuted || edit.gameMuted === true;
+  const musicOff = previewMuted || edit.musicMuted === true;
+  vid.muted = gameOff;
+  if (musicEl) musicEl.muted = musicOff;
+}
+function updateTrackMuteUi() {
+  document.querySelectorAll(".trk-mute[data-track]").forEach((btn) => {
+    const muted = btn.dataset.track === "game" ? edit.gameMuted === true : edit.musicMuted === true;
+    btn.classList.toggle("on", muted);
+    btn.setAttribute("aria-pressed", muted ? "true" : "false");
+  });
+  const rowGame = document.getElementById("rowTrackGame");
+  const rowMusic = document.getElementById("rowTrackMusic");
+  if (rowGame) rowGame.classList.toggle("is-muted", edit.gameMuted === true);
+  if (rowMusic) rowMusic.classList.toggle("is-muted", edit.musicMuted === true);
+}
+function toggleTrackMute(track) {
+  remember();
+  if (track === "game") edit.gameMuted = !edit.gameMuted;
+  else if (track === "music") edit.musicMuted = !edit.musicMuted;
+  applyAudioLevels();
+  updateTrackMuteUi();
+}
 function applyLook() {
-  const formatClass = previewFormat === "short" ? "short" : previewFormat === "square" ? "square" : previewFormat === "classic" ? "classic" : "youtube";
+  const formatClass = previewStageClass(previewFormat);
   stage.className = "stage " + formatClass;
   stage.style.setProperty("--zoom", String(previewZoom));
   edit.blurBg = edit.fit === "blur";
@@ -2148,9 +2861,10 @@ function applyLook() {
   } else {
     stage.style.background = "";
   }
-  if (edit.effects.cinema) stage.classList.add("cinema");
-  if (edit.effects.vignette) stage.classList.add("vignette-on");
-  if (edit.effects.grain) stage.classList.add("grain");
+  const fxLook = previewEffects();
+  if (fxLook.cinema) stage.classList.add("cinema");
+  if (fxLook.vignette) stage.classList.add("vignette-on");
+  if (fxLook.grain) stage.classList.add("grain");
   const look = videoFilter();
   vid.style.filter = look;
   bgvid.style.filter = look;
@@ -2179,12 +2893,12 @@ function applyLook() {
   if (propScale) propScale.value = String(Math.round(edit.logoW * 100));
   const mixerVal = document.getElementById("gameVolValMixer");
   if (mixerVal) mixerVal.textContent = comma(edit.gameVol, 2);
+  const musicMixerVal = document.getElementById("musicVolValMixer");
+  if (musicMixerVal) musicMixerVal.textContent = comma(edit.musicVol, 2);
   document.getElementById("fitCrop").classList.toggle("on", edit.fit === "crop");
   document.getElementById("fitBlur").classList.toggle("on", edit.fit === "blur");
   document.getElementById("fitColor").classList.toggle("on", edit.fit === "color");
-  document.getElementById("shapeSeg").querySelectorAll("button").forEach((btn) => {
-    btn.classList.toggle("on", btn.dataset.format === previewFormat);
-  });
+  syncOutputFormatUi();
   document.getElementById("speedVal").textContent = comma(edit.speed, 2) + "×";
   document.getElementById("logoSizeVal").textContent = Math.round(edit.logoW * 100) + "%";
   document.getElementById("titleSizeVal").textContent = Math.round(((activeText() && activeText().size) || edit.textSize) * 100) + "%";
@@ -2215,28 +2929,87 @@ function applyLook() {
     titleEl.textContent = "";
     titleEl.style.display = "none";
   }
-  vid.volume = edit.gameVol;
-  musicEl.volume = edit.musicVol;
+  applyAudioLevels();
+  updateTrackMuteUi();
   const rate = Math.min(16, Math.max(0.5, edit.speed * Math.max(1, shuttle)));
   if (shuttle > 0) {
     vid.playbackRate = rate;
     bgvid.playbackRate = rate;
     musicEl.playbackRate = rate;
   }
+  syncLogoCornerUi();
   layoutOverlays();
   renderShapePreview();
   updateLogo();
   updateMusic();
   document.getElementById("emptyStage").hidden = Boolean(vid.currentSrc || vid.getAttribute("src"));
   const out = outputSeconds(playhead);
-  document.getElementById("flash").style.opacity = edit.effects.flash && out < 0.25 ? String(1 - out / 0.25) : "0";
+  const fxFlash = previewEffects();
+  const flashBase = (clipAt(playhead) && clipAt(playhead).timelineIn) || 0;
+  const localOut = out - outputSeconds(flashBase);
+  document.getElementById("flash").style.opacity = fxFlash.flash && localOut >= 0 && localOut < 0.25 ? String(1 - localOut / 0.25) : "0";
 }
 function activeText() {
   const hit = texts.filter((item) => playhead >= item.start - 0.001 && playhead <= item.end + 0.001);
   if (!hit.length) return null;
   return hit.find((item) => item.id === selectedTextId) || hit[hit.length - 1];
 }
+function logoHeightFrac(outW, outH) {
+  const w = outW || previewOutputSize().w;
+  const h = outH || previewOutputSize().h;
+  const lw = edit.logoW * w;
+  const nw = logoEl.naturalWidth || 1;
+  const nh = logoEl.naturalHeight || 1;
+  return (lw * (nh / nw)) / h;
+}
+function logoCornerCoords(corner) {
+  const { w: outW, h: outH } = previewOutputSize();
+  const margin = LOGO_MARGIN;
+  const w = edit.logoW;
+  const h = logoHeightFrac(outW, outH);
+  const clamp = (v) => Math.max(0, Math.min(0.92, v));
+  switch (corner) {
+    case "tl": return { x: clamp(margin), y: clamp(margin) };
+    case "tr": return { x: clamp(1 - w - margin), y: clamp(margin) };
+    case "bl": return { x: clamp(margin), y: clamp(1 - h - margin) };
+    case "br":
+    default: return { x: clamp(1 - w - margin), y: clamp(1 - h - margin) };
+  }
+}
+function reflowLogoCornerIfPinned() {
+  if (!edit.logoCorner || edit.logoCorner === "custom") return;
+  const { x, y } = logoCornerCoords(edit.logoCorner);
+  edit.logoX = x;
+  edit.logoY = y;
+}
+function activeLogoCornerUi() {
+  if (edit.logoCorner && edit.logoCorner !== "custom") return edit.logoCorner;
+  const corners = ["tl", "tr", "bl", "br"];
+  for (const corner of corners) {
+    const { x, y } = logoCornerCoords(corner);
+    if (Math.abs(edit.logoX - x) < 0.02 && Math.abs(edit.logoY - y) < 0.02) return corner;
+  }
+  return "custom";
+}
+function syncLogoCornerUi() {
+  const seg = document.getElementById("logoCornerSeg");
+  if (!seg) return;
+  const corner = activeLogoCornerUi();
+  seg.querySelectorAll("button").forEach((btn) => {
+    btn.classList.toggle("on", btn.dataset.corner === corner);
+  });
+}
+function applyLogoCorner(corner) {
+  edit.logoCorner = corner;
+  const { x, y } = logoCornerCoords(corner);
+  edit.logoX = x;
+  edit.logoY = y;
+  syncLogoCornerUi();
+  layoutOverlays();
+  scheduleSessionSave();
+}
 function layoutOverlays() {
+  reflowLogoCornerIfPinned();
   const height = stage.clientHeight || 1;
   logoEl.style.left = (edit.logoX * 100) + "%";
   logoEl.style.top = (edit.logoY * 100) + "%";
@@ -2304,8 +3077,18 @@ function refreshProjectBin() {
   if (fileLabel("logoFile") || (edit.useDefaultLogo && defaults.logoName)) {
     items.push({ title: fileLabel("logoFile") || defaults.logoName, sub: "Logo", kind: "logo" });
   }
-  if (fileLabel("musicFile") || (edit.useDefaultMusic && defaults.musicName)) {
-    items.push({ title: fileLabel("musicFile") || defaults.musicName, sub: "Musica", kind: "music" });
+  const binList = Array.isArray(defaults.musicBin) ? defaults.musicBin : [];
+  const seenMusic = new Set();
+  binList.forEach((entry) => {
+    if (!entry || !entry.path || seenMusic.has(entry.path)) return;
+    seenMusic.add(entry.path);
+    items.push({ title: entry.name || entry.path, sub: "Musica · Scrivania", kind: "music", path: entry.path });
+  });
+  const activeMusic = musicAdoptName || fileLabel("musicFile") || (edit.useDefaultMusic && defaults.musicName);
+  if (activeMusic && musicAdoptId) {
+    items.push({ title: activeMusic, sub: "Musica su A2", kind: "music", onA2: true });
+  } else if (activeMusic && !binList.some((e) => e && e.name === activeMusic)) {
+    items.push({ title: activeMusic, sub: "Musica", kind: "music" });
   }
   if (clips.length) items.push({ title: "Sequenza 01", sub: clips.length + " tagli", kind: "seq" });
   if (!items.length) {
@@ -2314,8 +3097,47 @@ function refreshProjectBin() {
   }
   items.forEach((item) => {
     const card = document.createElement("div");
-    card.className = "asset-card";
-    card.innerHTML = '<div class="asset-thumb">' + (item.kind === "seq" ? "SEQ" : "MP4") + '</div><div class="asset-meta"><strong>' + item.title.replace(/</g, "&lt;") + "</strong>" + item.sub + "</div>";
+    card.className = "asset-card" + (item.kind === "music" ? " asset-music" : "");
+    const thumb = item.kind === "seq" ? "SEQ" : (item.kind === "music" ? "MP3" : "MP4");
+    card.innerHTML = '<div class="asset-thumb">' + thumb + '</div><div class="asset-meta"><strong>' + item.title.replace(/</g, "&lt;") + "</strong>" + item.sub + "</div>";
+    if (item.kind === "music" && item.path) {
+      card.draggable = true;
+      card.addEventListener("dragstart", (ev) => {
+        ev.dataTransfer.setData(MUSIC_PATH_DRAG, item.path);
+        ev.dataTransfer.setData("text/plain", item.title);
+        ev.dataTransfer.effectAllowed = "copy";
+      });
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "asset-put-a2";
+      btn.textContent = "Metti su A2";
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        assignMusicFromPath(item.path, item.title).catch((err) => setStatus(err.message || "Musica non disponibile.", "bad"));
+      });
+      card.querySelector(".asset-meta").append(btn);
+    } else if (item.kind === "music" && !item.onA2 && (fileLabel("musicFile") || musicAdoptId || edit.useDefaultMusic)) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "asset-put-a2";
+      btn.textContent = "Metti su A2";
+      btn.addEventListener("click", () => {
+        if (musicAdoptId) {
+          remember();
+          ensureMusicClip(true);
+          renderClips();
+          setStatus((musicAdoptName || item.title) + " sulla traccia A2.", "ok");
+          return;
+        }
+        if (fileLabel("musicFile") || edit.useDefaultMusic) {
+          remember();
+          ensureMusicClip(true);
+          renderClips();
+          setStatus(item.title + " sulla traccia A2.", "ok");
+        }
+      });
+      card.querySelector(".asset-meta").append(btn);
+    }
     bin.append(card);
   });
 }
@@ -2367,17 +3189,139 @@ function refreshVideoImport() {
     ? "Scarica il video dal link nel pannello Media"
   : "Apri il selettore file per un video locale";
 }
-function assignVideoFile(file) {
+async function assignVideoFromPath(path) {
+  const response = await fetch("/api/adopt-path", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path })
+  });
+  const info = await response.json();
+  if (!response.ok) throw new Error(info.error || "Video non disponibile.");
+  fulfillVideoAdopt(info);
+}
+async function ingestVideoFile(file, diskPath) {
+  if (!file && diskPath) {
+    setStatus("Collego il video al server…");
+    try {
+      await assignVideoFromPath(diskPath);
+    } catch (err) {
+      setStatus(err.message || "Video non disponibile.", "bad");
+    }
+    return;
+  }
   if (!file) return;
-  const video = file.type.startsWith("video/") || /\.(mp4|mov|m4v|webm|mkv|avi)$/i.test(file.name);
-  if (!video) {
+  if (!isVideoFile(file)) {
     setStatus("Scegli un file video.", "bad");
     return;
   }
+  adoptWait = { name: file.name, size: file.size };
+  const already = adoptNotifications.find((item) => item.name === file.name);
+  if (already && fulfillVideoAdopt(already)) return;
+  if (file.size >= LOCAL_ADOPT_BYTES) {
+    setStatus("Collego il file grande al server (lettura con Range)…");
+    const adopted = await waitLocalAdopt(file, 120000);
+    if (adopted && fulfillVideoAdopt(adopted)) return;
+    if (diskPath) {
+      try {
+        await assignVideoFromPath(diskPath);
+        return;
+      } catch (_) {}
+    }
+    setStatus("File troppo grande per l’anteprima locale: scegli dal disco o trascina dal Finder.", "bad");
+    adoptWait = null;
+    return;
+  }
+  adoptWait = null;
+  assignVideoFromBlob(file);
+  setAppMode("edit");
+}
+function assignVideoFile(file, diskPath) {
+  ingestVideoFile(file, diskPath);
+}
+function isMusicFile(file) {
+  if (!file) return false;
+  if (file.type && file.type.startsWith("audio/")) return true;
+  return /\.(mp3|wav|m4a|aac|flac|ogg|aiff?|caf|wma)$/i.test(file.name);
+}
+function laneClientXToSource(clientX, laneEl) {
+  const lane = laneEl || lanes.music;
+  const x = clientX - lane.getBoundingClientRect().left;
+  return Math.max(0, (x / pxPerSec) * edit.speed);
+}
+function assignMusicFromAdoptInfo(info, startSec) {
+  if (!info || !info.media) return;
+  remember();
+  const useDefault = document.getElementById("useDefaultMusic");
+  if (useDefault) useDefault.checked = false;
+  edit.useDefaultMusic = false;
+  document.getElementById("musicFile").value = "";
+  musicAdoptId = info.importId || info.id || "";
+  musicAdoptName = info.name || "Musica";
+  pendingMusicStart = startSec != null ? startSec : null;
+  musicClips = [];
+  musicKey = "";
+  musicElLoadedKey = "";
+  updateMusic();
+  renderClips();
+  setStatus(musicAdoptName + " sulla traccia A2.", "ok");
+}
+async function assignMusicFromPath(path, name, startSec) {
+  const response = await fetch("/api/adopt-music-path", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path })
+  });
+  const info = await response.json();
+  if (!response.ok) throw new Error(info.error || "Musica non disponibile.");
+  assignMusicFromAdoptInfo(info, startSec != null ? startSec : null);
+}
+async function assignMusicFile(file, startSec) {
+  if (!file) return;
+  if (!isMusicFile(file)) {
+    setStatus("Trascina un file audio su A2 (mp3, wav, …).", "bad");
+    return;
+  }
+  pendingMusicStart = startSec != null ? startSec : null;
+  try {
+    const body = new FormData();
+    body.append("music", file, file.name);
+    const response = await fetch("/api/adopt-music-upload", { method: "POST", body });
+    const info = await response.json();
+    if (response.ok && info && info.media) {
+      assignMusicFromAdoptInfo(info, pendingMusicStart);
+      return;
+    }
+  } catch (_) {}
+  remember();
+  const useDefault = document.getElementById("useDefaultMusic");
+  if (useDefault) useDefault.checked = false;
+  edit.useDefaultMusic = false;
+  musicAdoptId = "";
+  musicAdoptName = "";
   const dt = new DataTransfer();
   dt.items.add(file);
-  document.getElementById("videoFile").files = dt.files;
-  document.getElementById("videoFile").dispatchEvent(new Event("change", { bubbles: true }));
+  const input = document.getElementById("musicFile");
+  input.files = dt.files;
+  musicKey = "";
+  updateMusic();
+  renderClips();
+  setStatus(file.name + " sulla traccia A2.", "ok");
+}
+function placePendingMusicClip() {
+  if (pendingMusicStart == null) return;
+  const start = snapSource(pendingMusicStart);
+  pendingMusicStart = null;
+  ensureMusicClip(true);
+  if (!musicClip) return;
+  const dur = musicClip.end - musicClip.start;
+  const mdur = musicFileDuration();
+  const total = sequenceSource();
+  musicClip.start = start;
+  musicClip.end = start + dur;
+  const maxEnd = mdur > 0
+    ? Math.min(total > 0 ? total : mdur, start + Math.max(0.2, mdur - musicClip.srcIn))
+    : (total > 0 ? total : musicClip.end);
+  musicClip.end = Math.max(musicClip.start + 0.1, Math.min(maxEnd, musicClip.end));
 }
 function refreshNotes() {
   refreshVideoImport();
@@ -2385,7 +3329,7 @@ function refreshNotes() {
   if (logoName) document.getElementById("logoNote").textContent = logoName;
   else if (edit.useDefaultLogo && defaults.logo) document.getElementById("logoNote").textContent = defaults.logoName;
   else document.getElementById("logoNote").textContent = "Nessun logo";
-  const musicName = fileLabel("musicFile");
+  const musicName = musicAdoptName || fileLabel("musicFile");
   if (musicName) document.getElementById("musicNote").textContent = musicName;
   else if (edit.useDefaultMusic && defaults.music) document.getElementById("musicNote").textContent = defaults.musicName;
   else document.getElementById("musicNote").textContent = "Nessuna musica";
@@ -2410,28 +3354,323 @@ function updateLogo() {
     logoEl.dataset.key = key;
   }
   logoEl.hidden = !key;
+  if (!logoEl.hidden && !logoEl._cornerBound) {
+    logoEl._cornerBound = true;
+    logoEl.addEventListener("load", () => {
+      reflowLogoCornerIfPinned();
+      layoutOverlays();
+      syncLogoCornerUi();
+    });
+  }
+  if (!logoEl.hidden && logoEl.complete && logoEl.naturalWidth) {
+    reflowLogoCornerIfPinned();
+    layoutOverlays();
+  }
   refreshNotes();
 }
+function musicClipLabel(clip) {
+  if (clip && clip.label) return clip.label;
+  const musicName = musicAdoptName || fileLabel("musicFile");
+  if (musicName) return musicName;
+  if (edit.useDefaultMusic && defaults.musicName) return defaults.musicName;
+  return "Musica";
+}
+function normalizeMusicClipsFromLegacy() {
+  if (musicClips.length) {
+    musicClip = musicClips[0] ? { ...musicClips[0] } : null;
+    return;
+  }
+  if (musicClip) {
+    const one = { ...musicClip };
+    if (musicAdoptId && !one.adoptId) one.adoptId = musicAdoptId;
+    if (musicAdoptName && !one.label) one.label = musicAdoptName;
+    musicClips = [one];
+  }
+}
+function effectiveMusicClips() {
+  if (musicClips.length) return musicClips;
+  if (musicClip) return [musicClip];
+  return [];
+}
+function musicTimelineActive() {
+  return Boolean(musicKey && effectiveMusicClips().length);
+}
+function musicClipAt(time) {
+  return effectiveMusicClips().find((clip) => time >= clip.start - 0.001 && time < clip.end + 0.001) || null;
+}
+function musicFileDuration() {
+  const dur = musicEl.duration;
+  return Number.isFinite(dur) && dur > 0 ? dur : 0;
+}
+function buildAlternatingMusicClips(total, chillId, bpmId, chillDur, bpmDur, chillLabel, bpmLabel) {
+  const clips = [];
+  let t = 0;
+  let chill = true;
+  while (t < total - 0.001) {
+    const block = chill ? chillDur : bpmDur;
+    const label = chill ? chillLabel : bpmLabel;
+    const adoptId = chill ? chillId : bpmId;
+    const seg = Math.min(block, total - t);
+    clips.push({
+      start: t,
+      end: t + seg,
+      srcIn: 0,
+      adoptId,
+      label
+    });
+    t += seg;
+    chill = !chill;
+  }
+  return clips;
+}
+function installAlternatingMusicOnA2(chillInfo, bpmInfo, chillDur, bpmDur) {
+  if (!chillInfo || !bpmInfo) return false;
+  remember();
+  const useDefault = document.getElementById("useDefaultMusic");
+  if (useDefault) useDefault.checked = false;
+  edit.useDefaultMusic = false;
+  document.getElementById("musicFile").value = "";
+  const total = sequenceSource();
+  if (total <= 0) return false;
+  musicClips = buildAlternatingMusicClips(
+    total,
+    chillInfo.importId || chillInfo.id,
+    bpmInfo.importId || bpmInfo.id,
+    chillDur,
+    bpmDur,
+    chillInfo.name || "ViceCut Chill House",
+    bpmInfo.name || "ViceCut 120 BPM"
+  );
+  musicClip = musicClips[0] ? { ...musicClips[0] } : null;
+  musicAdoptId = musicClips[0] ? musicClips[0].adoptId : "";
+  musicAdoptName = musicClips.length > 1
+    ? (chillInfo.name || "Chill House") + " + " + (bpmInfo.name || "120 BPM")
+    : (musicAdoptName || "");
+  edit.musicAlternate = {
+    chillId: chillInfo.importId || chillInfo.id,
+    bpmId: bpmInfo.importId || bpmInfo.id,
+    chillDur,
+    bpmDur,
+    chillLabel: chillInfo.name || "ViceCut Chill House",
+    bpmLabel: bpmInfo.name || "ViceCut 120 BPM"
+  };
+  musicKey = "alt:" + musicClips.map((c) => c.adoptId).join("|");
+  musicElLoadedKey = "";
+  updateMusic();
+  renderClips();
+  scheduleSessionSave();
+  setStatus("Musica alternata su A2: " + musicClips.length + " clip.", "ok");
+  return true;
+}
+function ensureMusicClip(reset) {
+  if (!musicKey) {
+    musicClip = null;
+    musicClips = [];
+    return;
+  }
+  if (musicClips.length > 1) {
+    const total = sequenceSource();
+    const meta = edit.musicAlternate;
+    if (meta && total > 0) {
+      const last = musicClips[musicClips.length - 1];
+      if (!last || Math.abs(last.end - total) > 0.05) {
+        musicClips = buildAlternatingMusicClips(
+          total,
+          meta.chillId,
+          meta.bpmId,
+          meta.chillDur,
+          meta.bpmDur,
+          meta.chillLabel,
+          meta.bpmLabel
+        );
+      }
+    }
+    musicClip = musicClips[0] ? { ...musicClips[0] } : null;
+    return;
+  }
+  const total = sequenceSource();
+  const mdur = musicFileDuration();
+  if (reset || !musicClip) {
+    const fallback = mdur > 0 ? mdur : Math.min(total > 0 ? total : 120, 600);
+    const end = total > 0 ? Math.min(total, fallback) : fallback;
+    musicClip = { start: 0, end: Math.max(0.2, end), srcIn: 0, adoptId: musicAdoptId || "", label: musicAdoptName || "" };
+    musicClips = [{ ...musicClip }];
+    return;
+  }
+  const maxEnd = mdur > 0
+    ? Math.min(total > 0 ? total : mdur, musicClip.start + Math.max(0.2, mdur - musicClip.srcIn))
+    : (total > 0 ? total : musicClip.end);
+  musicClip.end = Math.max(musicClip.start + 0.1, Math.min(musicClip.end, maxEnd));
+  if (!musicClip.adoptId && musicAdoptId) musicClip.adoptId = musicAdoptId;
+  if (!musicClip.label && musicAdoptName) musicClip.label = musicAdoptName;
+  musicClips = [{ ...musicClip }];
+}
+function musicActiveAt(time) {
+  return Boolean(musicClipAt(time));
+}
+function musicTimeAtPlayhead(time) {
+  const clip = musicClipAt(time);
+  if (!clip) return 0;
+  return clip.srcIn + Math.max(0, time - clip.start);
+}
+function musicClipMediaKey(clip) {
+  if (!clip) return "";
+  if (clip.adoptId) return "adopt:" + clip.adoptId;
+  if (musicAdoptId) return "adopt:" + musicAdoptId;
+  return musicKey;
+}
+function ensureMusicSourceForClip(clip, onReady) {
+  const key = musicClipMediaKey(clip);
+  if (!key || !clip) {
+    onReady(false);
+    return;
+  }
+  const adoptPart = key.startsWith("adopt:") ? key.slice(6) : "";
+  if (key === musicElLoadedKey && musicEl.readyState >= 1) {
+    onReady(true);
+    return;
+  }
+  musicElLoadedKey = key;
+  musicEl.pause();
+  if (adoptPart) musicEl.src = "/music-media/" + adoptPart;
+  else if (key === "default") musicEl.src = "/default-music";
+  else {
+    onReady(false);
+    return;
+  }
+  const finish = () => {
+    musicEl.removeEventListener("loadedmetadata", finish);
+    musicElLoading = null;
+    onReady(true);
+  };
+  if (musicElLoading) musicEl.removeEventListener("loadedmetadata", musicElLoading);
+  musicElLoading = finish;
+  if (musicEl.readyState >= 1) finish();
+  else musicEl.addEventListener("loadedmetadata", finish, { once: true });
+}
+function syncMusicPlayback(force) {
+  if (!musicTimelineActive()) {
+    if (!musicEl.paused) musicEl.pause();
+    return;
+  }
+  const clip = musicClipAt(playhead);
+  if (!clip) {
+    if (!musicEl.paused) musicEl.pause();
+    return;
+  }
+  ensureMusicSourceForClip(clip, (ok) => {
+    if (!ok) return;
+    const musicTarget = musicTimeAtPlayhead(playhead);
+    if (force || Math.abs((musicEl.currentTime || 0) - musicTarget) > 0.28) {
+      const maxMusic = musicFileDuration() || musicTarget;
+      musicEl.currentTime = Math.min(musicTarget, Math.max(0, maxMusic - 0.01));
+    }
+    if (playing && musicEl.paused) musicEl.play().catch(() => {});
+  });
+}
+function musicExportTiming() {
+  if (!musicTimelineActive()) return null;
+  const clips = effectiveMusicClips();
+  if (clips.length > 1) {
+    return {
+      musicClips: clips.map((clip) => ({
+        start: clip.start,
+        end: clip.end,
+        srcIn: clip.srcIn || 0,
+        adoptId: clip.adoptId || musicAdoptId || "",
+        musicImportId: clip.adoptId || musicAdoptId || "",
+        label: clip.label || musicClipLabel(clip)
+      }))
+    };
+  }
+  const musicClipOne = clips[0];
+  if (!musicClipOne) return null;
+  const exportStart = rangeStart();
+  const exportEnd = rangeEnd();
+  const visStart = Math.max(musicClipOne.start, exportStart);
+  const visEnd = Math.min(musicClipOne.end, exportEnd);
+  if (visEnd - visStart < 0.02) return null;
+  const speed = edit.speed || 1;
+  const srcIn = musicClipOne.srcIn + Math.max(0, exportStart - musicClipOne.start);
+  const delaySrc = Math.max(0, musicClipOne.start - exportStart);
+  return {
+    musicStart: musicClipOne.start,
+    musicEnd: musicClipOne.end,
+    musicSrcIn: Math.round(srcIn * 1000) / 1000,
+    musicDelay: Math.round((delaySrc / speed) * 1000) / 1000,
+    musicDur: Math.round((visEnd - visStart) * 1000) / 1000
+  };
+}
 function updateMusic() {
+  if (musicClips.length > 1) {
+    if (!musicKey || !musicKey.startsWith("alt:")) {
+      musicKey = "alt:" + musicClips.map((c) => c.adoptId || musicAdoptId || "").join("|");
+    }
+    applyAudioLevels();
+    ensureMusicClip(false);
+    renderClips();
+    refreshNotes();
+    syncMusicPlayback(true);
+    return;
+  }
   const file = document.getElementById("musicFile").files[0];
   let key = "";
-  if (file) key = "file:" + file.name + ":" + file.size;
+  if (musicAdoptId && musicClips.length <= 1) key = "adopt:" + musicAdoptId;
+  else if (file) key = "file:" + file.name + ":" + file.size;
   else if (edit.useDefaultMusic && defaults.music) key = "default";
-  if (key !== musicKey) {
+  const keyChanged = key !== musicKey;
+  const prevKey = musicKey;
+  if (keyChanged) {
     musicEl.pause();
+    if (musicEl.dataset.url) URL.revokeObjectURL(musicEl.dataset.url);
+    musicEl.dataset.url = "";
     if (file) {
-      if (musicEl.dataset.url) URL.revokeObjectURL(musicEl.dataset.url);
+      musicAdoptId = "";
+      musicAdoptName = "";
       const url = URL.createObjectURL(file);
       musicEl.dataset.url = url;
       musicEl.src = url;
+    } else if (musicAdoptId) {
+      musicEl.src = "/music-media/" + musicAdoptId;
     } else if (key === "default") {
+      musicAdoptId = "";
+      musicAdoptName = "";
       musicEl.src = "/default-music";
     } else {
+      musicAdoptId = "";
+      musicAdoptName = "";
       musicEl.removeAttribute("src");
     }
     musicKey = key;
+    musicElLoadedKey = "";
+    const switchedSource = prevKey && prevKey !== key;
+    if ((!key || switchedSource) && musicClips.length <= 1) {
+      musicClip = null;
+      musicClips = [];
+    }
   }
-  musicEl.volume = edit.musicVol;
+  applyAudioLevels();
+  const resetClip = keyChanged && Boolean(prevKey) && prevKey !== key;
+  const finishMusic = () => {
+    ensureMusicClip(resetClip);
+    placePendingMusicClip();
+    if (musicFileDuration() > 0 && musicClip) {
+      const mdur = musicFileDuration();
+      const maxEnd = Math.min(sequenceSource() || mdur, musicClip.start + Math.max(0.2, mdur - musicClip.srcIn));
+      musicClip.end = Math.max(musicClip.start + 0.1, Math.min(musicClip.end, maxEnd));
+    }
+    renderClips();
+    scheduleSessionSave();
+  };
+  if (!musicKey) {
+    musicClip = null;
+    musicClips = [];
+    renderClips();
+    refreshNotes();
+    return;
+  }
+  if (musicEl.readyState >= 1) finishMusic();
+  else musicEl.addEventListener("loadedmetadata", finishMusic, { once: true });
   refreshNotes();
 }
 
@@ -2448,7 +3687,8 @@ function addClip(lane, className, left, width, label, id, hooks) {
   );
   el.className = "clip " + className + ((id && id === selectedId && (!hooks || hooks.kind === "video")) || selected ? " on" : "");
   el.style.left = left + "px";
-  el.style.width = Math.max(8, width) + "px";
+  const minClipW = className.includes("music") ? 72 : 8;
+  el.style.width = Math.max(minClipW, width) + "px";
   const name = document.createElement("b");
   name.textContent = label;
   if ((className === "video") || (hooks && hooks.trim)) {
@@ -2544,7 +3784,17 @@ function renderClips() {
       ondown: (event) => onRangePointer(event, item, shapes)
     });
   });
-  if (musicKey && total > 0) addClip(lanes.music, "span music", 0, outputSeconds(total) * pxPerSec, "Musica", null);
+  if (musicTimelineActive()) {
+    ensureMusicClip(false);
+    effectiveMusicClips().forEach((clip, index) => {
+      const left = outputSeconds(clip.start) * pxPerSec;
+      const width = outputSeconds(Math.max(0.05, clip.end - clip.start)) * pxPerSec;
+      addClip(lanes.music, "music", left, width, musicClipLabel(clip), "m" + index, {
+        trim: musicClips.length <= 1,
+        ondown: musicClips.length <= 1 ? onMusicPointer : null
+      });
+    });
+  }
   captions.forEach((cue, index) => {
     const left = outputSeconds(cue.start) * pxPerSec;
     const width = outputSeconds(Math.max(0.05, cue.end - cue.start)) * pxPerSec;
@@ -2571,7 +3821,10 @@ function renderPlayhead() {
   captionEl.style.display = cue ? "block" : "none";
   captionEl.textContent = cue ? cue.text : "";
   const out = outputSeconds(playhead);
-  document.getElementById("flash").style.opacity = edit.effects.flash && out < 0.25 ? String(1 - out / 0.25) : "0";
+  const fxFlash = previewEffects();
+  const flashBase = (clipAt(playhead) && clipAt(playhead).timelineIn) || 0;
+  const localOut = out - outputSeconds(flashBase);
+  document.getElementById("flash").style.opacity = fxFlash.flash && localOut >= 0 && localOut < 0.25 ? String(1 - localOut / 0.25) : "0";
   let dip = 1;
   if ((edit.crossfade || 0) > 0) {
     layoutClips();
@@ -2779,6 +4032,46 @@ function scrubTo(time) {
   syncMedia(true);
   renderPlayhead();
 }
+function setPlayButtonUi(isPlaying) {
+  const playBtn = document.getElementById("playBtn");
+  if (!playBtn) return;
+  playBtn.textContent = isPlaying ? "⏸" : "▶";
+  playBtn.setAttribute("aria-label", isPlaying ? "Pausa" : "Play");
+  playBtn.classList.toggle("playing", isPlaying);
+}
+function waitLocalAdopt(file, timeoutMs) {
+  const want = file.name;
+  const deadline = Date.now() + timeoutMs;
+  return new Promise((resolve) => {
+    function poll() {
+      const hit = adoptNotifications.find((item) => item.name === want);
+      if (hit) {
+        resolve(hit);
+        return;
+      }
+      if (Date.now() >= deadline) {
+        resolve(null);
+        return;
+      }
+      setTimeout(poll, 80);
+    }
+    poll();
+  });
+}
+function assignVideoFromBlob(file) {
+  importedId = "";
+  importedName = "";
+  if (videoUrl) URL.revokeObjectURL(videoUrl);
+  videoUrl = URL.createObjectURL(file);
+  loadingMain = true;
+  angles = [{ name: file.name, file, url: videoUrl, importId: "", duration: 0 }];
+  vid.dataset.angle = "0";
+  vid.src = videoUrl;
+  bgvid.src = videoUrl;
+  renderAngles();
+  applyLook();
+  refreshVideoImport();
+}
 function syncMedia(force) {
   layoutClips();
   const hit = clips.find((clip) => playhead >= clip.timelineIn && playhead <= clip.timelineIn + clip.dur + 0.001);
@@ -2797,20 +4090,24 @@ function syncMedia(force) {
     }
     force = true;
   }
-  const target = Math.min(hit.srcOut - 0.01, hit.srcIn + (playhead - hit.timelineIn));
-  if (force || Math.abs(vid.currentTime - target) > 0.28) {
+  let target = Math.min(hit.srcOut - 0.01, hit.srcIn + (playhead - hit.timelineIn));
+  const playingForward = playing && shuttle >= 1;
+  if (playingForward && !force && Number.isFinite(vid.currentTime)) {
+    if (vid.currentTime >= hit.srcIn - 0.08 && vid.currentTime <= hit.srcOut + 0.02) {
+      playhead = hit.timelineIn + (vid.currentTime - hit.srcIn);
+      target = vid.currentTime;
+    }
+  }
+  const drift = Math.abs(vid.currentTime - target);
+  const seekLimit = playingForward ? 1.25 : 0.28;
+  if (force || drift > seekLimit) {
     if (Number.isFinite(target)) {
-      vid.currentTime = Math.max(0, target);
-      bgvid.currentTime = vid.currentTime;
+      const t = Math.max(0, target);
+      vid.currentTime = t;
+      if (force || !playingForward || drift > 2) bgvid.currentTime = t;
     }
   }
-  if (musicEl.getAttribute("src")) {
-    const musicTarget = Math.max(0, playhead);
-    if (force || Math.abs((musicEl.currentTime || 0) - musicTarget) > 0.28) {
-      const maxMusic = Number.isFinite(musicEl.duration) ? musicEl.duration : musicTarget;
-      musicEl.currentTime = Math.min(musicTarget, Math.max(0, maxMusic - 0.01));
-    }
-  }
+  if (musicTimelineActive()) syncMusicPlayback(force);
 }
 function pauseAt() {
   playing = false;
@@ -2818,9 +4115,7 @@ function pauseAt() {
   vid.pause();
   bgvid.pause();
   musicEl.pause();
-  const playBtn = document.getElementById("playBtn");
-  playBtn.textContent = "Riproduci";
-  playBtn.classList.remove("playing");
+  setPlayButtonUi(false);
 }
 function playFrom() {
   if (!angles.length || !clips.length) return;
@@ -2830,14 +4125,12 @@ function playFrom() {
   if (playhead >= end - 0.05) playhead = rangeStart();
   shuttle = 1;
   playing = true;
+  applyLook();
   syncMedia(true);
   vid.play().catch(() => {});
   bgvid.play().catch(() => {});
-  if (musicEl.getAttribute("src")) musicEl.play().catch(() => {});
-  const playBtnOn = document.getElementById("playBtn");
-  playBtnOn.textContent = "Pausa";
-  playBtnOn.classList.add("playing");
-  applyLook();
+  if (musicEl.getAttribute("src") && musicActiveAt(playhead)) musicEl.play().catch(() => {});
+  setPlayButtonUi(true);
 }
 function togglePlay() {
   if (playing) pauseAt();
@@ -2854,7 +4147,10 @@ function ensureAudio() {
     const mix = audioCtx.createGain();
     audioCtx.createMediaElementSource(vid).connect(mix);
     audioCtx.createMediaElementSource(musicEl).connect(mix);
-    mix.connect(audioAnalyser);
+    audioLimiter = audioCtx.createDynamicsCompressor();
+    updateAudioLimiter();
+    mix.connect(audioLimiter);
+    audioLimiter.connect(audioAnalyser);
     audioAnalyser.connect(audioCtx.destination);
   } catch (error) {
     audioCtx = null;
@@ -2915,7 +4211,7 @@ function frame(now) {
     if (playing && direction > 0) {
       if (vid.paused) vid.play().catch(() => {});
       if (bgvid.paused) bgvid.play().catch(() => {});
-      if (musicEl.getAttribute("src") && musicEl.paused) musicEl.play().catch(() => {});
+      if (musicEl.getAttribute("src") && musicActiveAt(playhead) && musicEl.paused) musicEl.play().catch(() => {});
     }
     const scroll = document.getElementById("timeScroll");
     const x = LABEL + outputSeconds(playhead) * pxPerSec;
@@ -2928,6 +4224,52 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
+function onMusicPointer(event) {
+  if (!musicClip) return;
+  event.stopPropagation();
+  selectedId = null;
+  selectedMarkerId = null;
+  clearOverlaySelection();
+  const edge = event.target.dataset.edge || "";
+  const startX = event.clientX;
+  const origin = { start: musicClip.start, end: musicClip.end, srcIn: musicClip.srcIn };
+  const mdur = musicFileDuration() || Infinity;
+  const limit = Math.max(sequenceSource(), origin.end);
+  let remembered = false;
+  function shift(ev) {
+    if (!remembered && Math.abs(ev.clientX - startX) < 3) return;
+    if (!remembered) {
+      remember();
+      remembered = true;
+    }
+    const delta = ((ev.clientX - startX) / pxPerSec) * edit.speed;
+    if (edge === "left") {
+      const nextStart = Math.max(0, Math.min(origin.end - 0.1, origin.start + delta));
+      musicClip.srcIn = Math.min(Math.max(0, mdur - 0.1), origin.srcIn + (nextStart - origin.start));
+      musicClip.start = nextStart;
+    } else if (edge === "right") {
+      const maxEnd = mdur > 0 && mdur < Infinity
+        ? Math.min(limit, origin.start + (mdur - origin.srcIn))
+        : limit;
+      musicClip.end = Math.max(origin.start + 0.1, Math.min(maxEnd, origin.end + delta));
+    } else {
+      const dur = origin.end - origin.start;
+      const nextStart = Math.max(0, Math.min(Math.max(0, limit - dur), origin.start + delta));
+      musicClip.start = nextStart;
+      musicClip.end = nextStart + dur;
+    }
+    renderClips();
+    syncMedia(true);
+  }
+  function up() {
+    window.removeEventListener("pointermove", shift);
+    window.removeEventListener("pointerup", up);
+    renderClips();
+    syncMedia(true);
+  }
+  window.addEventListener("pointermove", shift);
+  window.addEventListener("pointerup", up);
+}
 function onRangePointer(event, item, list, captionIndex) {
   event.stopPropagation();
   selectedId = null;
@@ -3117,11 +4459,13 @@ function exportClips() {
     const lo = Math.max(c0, start);
     const hi = Math.min(c1, end);
     if (hi - lo >= 0.05) {
-      pieces.push({
+      const piece = {
         start: Math.round((clip.srcIn + (lo - c0)) * 1000) / 1000,
         end: Math.round((clip.srcIn + (hi - c0)) * 1000) / 1000,
         source: clip.source || 0
-      });
+      };
+      if (clipHasOwnEffects(clip)) piece.effects = Object.assign(emptyEffects(), clip.effects);
+      pieces.push(piece);
     }
   });
   return pieces;
@@ -3176,13 +4520,15 @@ function projectBody() {
   const clipMode = document.getElementById("clipMode").value;
   const settings = {
     format: previewFormat,
-    logoX: edit.logoX, logoY: edit.logoY, logoW: edit.logoW,
+    logoX: edit.logoX, logoY: edit.logoY, logoW: edit.logoW, logoCorner: edit.logoCorner || "br",
+    logoAspect: logoEl.hidden ? 0 : (logoEl.naturalHeight || 1) / (logoEl.naturalWidth || 1),
     useDefaultLogo: edit.useDefaultLogo && !document.getElementById("logoFile").files[0],
     trimStart: pieces[0] ? pieces[0].start : 0,
     trimEnd: pieces[0] ? pieces[0].end : null,
     text: edit.text, textX: edit.textX, textY: edit.textY, textSize: edit.textSize,
     gameVol: edit.gameVol, musicVol: edit.musicVol,
-    useDefaultMusic: edit.useDefaultMusic && !document.getElementById("musicFile").files[0],
+    gameMuted: edit.gameMuted === true, musicMuted: edit.musicMuted === true,
+    useDefaultMusic: edit.useDefaultMusic && !document.getElementById("musicFile").files[0] && !musicAdoptId,
     speed: edit.speed, hflip: edit.hflip, fadeIn: edit.fadeIn, fadeOut: edit.fadeOut,
     brightness: edit.brightness, contrast: edit.contrast, saturation: edit.saturation,
     gradeLift: edit.gradeLift || 0, gradeGamma: edit.gradeGamma || 0, gradeGain: edit.gradeGain || 0,
@@ -3212,8 +4558,14 @@ function projectBody() {
     maintainPitch: edit.maintainPitch !== false,
     includeAudio: edit.includeAudio !== false,
     youtubeLoud: edit.youtubeLoud !== false,
-    duckMusic: edit.duckMusic !== false
+    duckMusic: edit.duckMusic !== false,
+    limiterCeiling: limiterCeilingDb()
   };
+  const musicTiming = musicExportTiming();
+  if (musicTiming) Object.assign(settings, musicTiming);
+  if (musicTiming && musicTiming.musicClips) {
+    delete settings.musicImportId;
+  } else if (musicAdoptId) settings.musicImportId = musicAdoptId;
   const body = new FormData();
   body.append("settings", JSON.stringify(settings));
   if (angles[0] && angles[0].file) body.append("video", angles[0].file);
@@ -3286,7 +4638,13 @@ function drag(el, read, write) {
     el.addEventListener("pointerup", up);
   });
 }
-drag(logoEl, () => ({ x: edit.logoX, y: edit.logoY }), (x, y) => { edit.logoX = x; edit.logoY = y; });
+drag(logoEl, () => ({ x: edit.logoX, y: edit.logoY }), (x, y) => {
+  edit.logoX = x;
+  edit.logoY = y;
+  edit.logoCorner = "custom";
+  syncLogoCornerUi();
+  scheduleSessionSave();
+});
 drag(titleEl, () => {
   const live = activeText();
   return live ? { x: live.x, y: live.y } : { x: edit.textX, y: edit.textY };
@@ -3401,8 +4759,7 @@ function updateChromeVolumeIcon() {
 }
 function setPreviewMuted(muted) {
   previewMuted = muted;
-  vid.muted = muted;
-  if (musicEl) musicEl.muted = muted;
+  applyAudioLevels();
   updateChromeVolumeIcon();
 }
 document.getElementById("chromeHome").onclick = () => setAppMode("edit");
@@ -3473,12 +4830,16 @@ document.getElementById("propScale").addEventListener("input", () => {
     renderPlayhead();
   });
 });
-document.getElementById("shapeSeg").onclick = (event) => {
-  const btn = event.target.closest("button");
-  if (!btn) return;
-  previewFormat = btn.dataset.format;
+document.getElementById("outputFormatSelect").addEventListener("change", (event) => {
+  const next = event.target.value;
+  if (!OUTPUT_PRESETS[next] || next === previewFormat) return;
+  remember();
+  previewFormat = next;
+  reflowLogoCornerIfPinned();
   applyLook();
-};
+  layoutOverlays();
+  scheduleSessionSave();
+});
 document.querySelectorAll(".segment[data-select]").forEach((seg) => {
   seg.addEventListener("click", (event) => {
     const btn = event.target.closest("button");
@@ -3495,6 +4856,7 @@ document.getElementById("clipMode").addEventListener("change", () => {
   if (!dur || !angles.length) return;
   remember();
   if (applyAutoTimelineCuts(dur)) {
+    if (musicKey) ensureMusicClip(false);
     playhead = Math.min(playhead, sequenceSource());
     fitZoom();
     syncMedia(true);
@@ -3509,15 +4871,67 @@ document.getElementById("fitColor").onclick = () => { edit.fit = "color"; edit.b
 document.getElementById("zoomIn").onclick = () => { previewZoom = Math.min(2.4, +(previewZoom + 0.2).toFixed(2)); applyLook(); };
 document.getElementById("zoomOut").onclick = () => { previewZoom = Math.max(0.6, +(previewZoom - 0.2).toFixed(2)); applyLook(); };
 
-["speed", "brightness", "contrast", "saturation", "gradeLift", "gradeGamma", "gradeGain", "gradeTemp", "gradeTint", "logoSize", "titleSize", "gameVol", "musicVol", "crossfade"].forEach((id) => {
+["speed", "brightness", "contrast", "saturation", "gradeLift", "gradeGamma", "gradeGain", "gradeTemp", "gradeTint", "logoSize", "titleSize", "crossfade"].forEach((id) => {
   const el = document.getElementById(id);
   el.addEventListener("pointerdown", remember);
   el.addEventListener("input", () => { readFields(); renderClips(); });
+});
+["gameVol", "musicVol"].forEach((id) => {
+  const el = document.getElementById(id);
+  el.addEventListener("pointerdown", remember);
+  el.addEventListener("input", () => {
+    readFields();
+    syncVolumeSliders(id === "gameVol" ? "game" : "music");
+    applyAudioLevels();
+    renderClips();
+  });
+});
+["trackGameVol", "gameVolMixer"].forEach((id) => {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.addEventListener("pointerdown", remember);
+  el.addEventListener("input", () => {
+    edit.gameVol = clamp01(el.value);
+    syncVolumeSliders("game");
+    applyAudioLevels();
+    renderClips();
+  });
+});
+["trackMusicVol", "musicVolMixer"].forEach((id) => {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.addEventListener("pointerdown", remember);
+  el.addEventListener("input", () => {
+    edit.musicVol = clamp01(el.value);
+    syncVolumeSliders("music");
+    applyAudioLevels();
+    renderClips();
+  });
+});
+{
+  const limiterEl = document.getElementById("limiterCeiling");
+  if (limiterEl) {
+    limiterEl.addEventListener("pointerdown", remember);
+    limiterEl.addEventListener("input", () => {
+      edit.limiterCeiling = Number(limiterEl.value);
+      updateAudioLimiter();
+      refreshLimiterUi();
+    });
+  }
+}
+document.querySelectorAll(".trk-mute[data-track]").forEach((btn) => {
+  btn.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    toggleTrackMute(btn.dataset.track);
+  });
 });
 ["hflip", "fadeIn", "fadeOut", "color", "fxVignette", "fxSharp", "fxGrain", "fxCinema", "fxGlitch", "fxFlash", "fxStabilize", "fxBlur", "useDefaultLogo", "useDefaultMusic", "maintainPitch", "includeAudio", "youtubeLoud", "duckMusic", "quality", "exportScope", "container", "bgColor", "textColor", "canvasW", "canvasH"].forEach((id) => {
   document.getElementById(id).addEventListener("change", () => {
     remember();
     readFields();
+    if (id === "useDefaultMusic") updateMusic();
+    if (id === "useDefaultLogo") updateLogo();
     renderClips();
   });
 });
@@ -3582,14 +4996,18 @@ function buildProjectDocument() {
       duration: angle.duration || 0,
       fromFile: !!angle.file
     })),
-    clips: clips.map((clip) => ({
-      id: clip.id,
-      srcIn: clip.srcIn,
-      srcOut: clip.srcOut,
-      source: clip.source || 0,
-      timelineIn: clip.timelineIn,
-      dur: clip.dur
-    })),
+    clips: clips.map((clip) => {
+      const row = {
+        id: clip.id,
+        srcIn: clip.srcIn,
+        srcOut: clip.srcOut,
+        source: clip.source || 0,
+        timelineIn: clip.timelineIn,
+        dur: clip.dur
+      };
+      if (clipHasOwnEffects(clip)) row.effects = Object.assign(emptyEffects(), clip.effects);
+      return row;
+    }),
     nextId,
     playhead,
     selectedId,
@@ -3607,25 +5025,42 @@ function buildProjectDocument() {
     selectedMarkerId,
     outputName: document.getElementById("outputName").value.trim() || "nightinvice.mp4",
     useDefaultLogo: edit.useDefaultLogo,
-    useDefaultMusic: edit.useDefaultMusic
+    useDefaultMusic: edit.useDefaultMusic,
+    musicAdoptId: musicAdoptId || "",
+    musicAdoptName: musicAdoptName || "",
+    musicClip: musicClip ? { ...musicClip } : null,
+    musicClips: musicClips.length ? musicClips.map((c) => ({ ...c })) : null
   };
 }
-function saveProject() {
+async function saveProject() {
   if (!projectHasContent()) {
     setStatus("Non c’è nulla da salvare: apri o importa un video.", "bad");
     return;
   }
   const doc = buildProjectDocument();
-  const blob = new Blob([JSON.stringify(doc, null, 2)], { type: "application/json" });
+  const name = projectSaveFileName();
+  const text = JSON.stringify(doc, null, 2);
+  if (vicecutNativeSaveAvailable()) {
+    const result = await vicecutPromptSaveText(text, name);
+    if (result.cancelled) {
+      setStatus("Salvataggio annullato.", "");
+      return;
+    }
+    const projectModified = document.getElementById("projectModified");
+    if (projectModified) projectModified.hidden = false;
+    setStatus("Progetto salvato come " + (result.name || name) + ".", "ok");
+    return;
+  }
+  const blob = new Blob([text], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = projectSaveFileName();
+  link.download = name;
   link.click();
   URL.revokeObjectURL(url);
   const projectModified = document.getElementById("projectModified");
   if (projectModified) projectModified.hidden = false;
-  setStatus("Progetto salvato come " + link.download + ".", "ok");
+  setStatus("Progetto salvato come " + name + ".", "ok");
 }
 function openProjectPicker() {
   document.getElementById("projectFile").click();
@@ -3647,6 +5082,19 @@ async function loadProjectFile(file) {
     const msg = "Vuoi chiudere il progetto corrente e aprire questo file? Le modifiche non salvate andranno perse.";
     if (!confirm(msg)) return;
   }
+  ingestProjectDocument(doc, "Progetto “" + (doc.title || file.name) + "” aperto.");
+}
+function ingestProjectDocument(doc, okMessage) {
+  if (!doc || doc.vicecut !== PROJECT_FORMAT) return false;
+  try {
+    return ingestProjectDocumentInner(doc, okMessage);
+  } catch (error) {
+    console.error(error);
+    setStatus("Ripristino progetto fallito: " + (error && error.message ? error.message : String(error)), "bad");
+    return false;
+  }
+}
+function ingestProjectDocumentInner(doc, okMessage) {
   pauseAt();
   document.getElementById("videoFile").value = "";
   if (videoUrl && videoUrl.startsWith("blob:")) URL.revokeObjectURL(videoUrl);
@@ -3661,14 +5109,18 @@ async function loadProjectFile(file) {
     duration: angle.duration || 0,
     url: angle.importId ? "/media/" + angle.importId : ""
   }));
-  clips = (doc.clips || []).map((clip) => ({
-    id: clip.id,
-    srcIn: clip.srcIn,
-    srcOut: clip.srcOut,
-    source: clip.source || 0,
-    timelineIn: clip.timelineIn || 0,
-    dur: clip.dur != null ? clip.dur : Math.max(0, clip.srcOut - clip.srcIn)
-  }));
+  clips = (doc.clips || []).map((clip) => {
+    const row = {
+      id: clip.id,
+      srcIn: clip.srcIn,
+      srcOut: clip.srcOut,
+      source: clip.source || 0,
+      timelineIn: clip.timelineIn || 0,
+      dur: clip.dur != null ? clip.dur : Math.max(0, clip.srcOut - clip.srcIn)
+    };
+    if (clip.effects && typeof clip.effects === "object") row.effects = Object.assign(emptyEffects(), clip.effects);
+    return row;
+  });
   nextId = doc.nextId || (clips.reduce((max, clip) => Math.max(max, clip.id || 0), 0) + 1);
   playhead = doc.playhead || 0;
   selectedId = doc.selectedId != null ? doc.selectedId : (clips[0] ? clips[0].id : null);
@@ -3683,16 +5135,34 @@ async function loadProjectFile(file) {
   selectedShapeId = doc.selectedShapeId || null;
   selectedCaption = doc.selectedCaption == null ? null : doc.selectedCaption;
   selectedMarkerId = doc.selectedMarkerId || null;
+  musicClip = doc.musicClip ? { ...doc.musicClip } : null;
+  musicClips = Array.isArray(doc.musicClips) ? doc.musicClips.map((c) => ({ ...c })) : [];
+  normalizeMusicClipsFromLegacy();
+  musicAdoptId = doc.musicAdoptId || (musicClips[0] && musicClips[0].adoptId) || "";
+  musicAdoptName = doc.musicAdoptName || "";
+  musicKey = musicClips.length > 1
+    ? "alt:" + musicClips.map((c) => c.adoptId).join("|")
+    : (musicAdoptId ? "adopt:" + musicAdoptId : "");
+  musicElLoadedKey = "";
   history = [];
   future = [];
   snap = doc.snap !== false;
   pxPerSec = doc.pxPerSec || pxPerSec;
   previewFormat = doc.previewFormat || previewFormat;
+  if (!OUTPUT_PRESETS[previewFormat] && !LEGACY_PREVIEW_FORMATS[previewFormat]) {
+    previewFormat = outputPresetKey(previewFormat);
+  }
   const clipModeEl = document.getElementById("clipMode");
   if (clipModeEl && doc.clipMode) clipModeEl.value = doc.clipMode;
   Object.assign(edit, doc.edit || {});
   if (!edit.effects) edit.effects = { vignette: false, sharp: false, grain: false, cinema: false, glitch: false, flash: false, stabilize: false, blur: false };
   if (!edit.fit) edit.fit = edit.blurBg ? "blur" : "crop";
+  if (edit.gameMuted == null) edit.gameMuted = false;
+  if (edit.musicMuted == null) edit.musicMuted = false;
+  if (edit.limiterCeiling == null || !Number.isFinite(Number(edit.limiterCeiling))) {
+    edit.limiterCeiling = LIMITER_CEILING_DEFAULT;
+  }
+  if (!edit.logoCorner) edit.logoCorner = activeLogoCornerUi();
   document.getElementById("sourceUrl").value = doc.sourceUrl || "";
   document.getElementById("outputName").value = doc.outputName || "nightinvice.mp4";
   const projectTitle = document.getElementById("projectTitle");
@@ -3727,10 +5197,30 @@ async function loadProjectFile(file) {
   const needsReimport = angles.some((angle) => !angle.url);
   if (needsReimport) {
     setStatus("Progetto caricato. Reimporta i video che mancano (angoli senza media sul server).", "ok");
-  } else {
-    setStatus("Progetto “" + (doc.title || file.name) + "” aperto.", "ok");
+  } else if (okMessage) {
+    setStatus(okMessage, "ok");
+  }
+  scheduleSessionSave();
+  window.vicecutDidIngest = true;
+  return true;
+}
+window.ingestProjectDocument = ingestProjectDocument;
+async function restoreAutosavedSession(attempt) {
+  const tryNum = attempt == null ? 0 : attempt;
+  try {
+    const response = await fetch("/api/session");
+    const payload = await response.json();
+    if (!payload || !payload.found || !payload.doc) return false;
+    return ingestProjectDocument(payload.doc, null);
+  } catch (_) {
+    if (tryNum < 12) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      return restoreAutosavedSession(tryNum + 1);
+    }
+    return false;
   }
 }
+window.restoreAutosavedSession = restoreAutosavedSession;
 function startNewVideo() {
   if (projectHasContent()) {
     const msg = "Vuoi chiudere il progetto corrente e iniziare un video vuoto? Le modifiche non salvate andranno perse.";
@@ -3767,6 +5257,15 @@ function startNewVideo() {
   bgvid.load();
   delete vid.dataset.angle;
   document.getElementById("sourceUrl").value = "";
+  document.getElementById("musicFile").value = "";
+  musicAdoptId = "";
+  musicAdoptName = "";
+  musicClip = null;
+  musicClips = [];
+  musicKey = "";
+  musicElLoadedKey = "";
+  edit.useDefaultMusic = false;
+  updateMusic();
   const projectTitle = document.getElementById("projectTitle");
   if (projectTitle) projectTitle.value = "Senza titolo";
   const projectModified = document.getElementById("projectModified");
@@ -3821,31 +5320,157 @@ document.getElementById("localFileDrop").onclick = openVideoFilePicker;
     });
   });
   drop.addEventListener("drop", (ev) => {
+    const diskPath = ev.dataTransfer && ev.dataTransfer.getData(VIDEO_PATH_DRAG);
     const file = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
+    if (diskPath) assignVideoFile(null, diskPath);
+    else assignVideoFile(file);
+  });
+})();
+(function wireVideoLaneDrop() {
+  const laneV1 = lanes.video;
+  const laneV2 = lanes.video2;
+  const stageEl = document.getElementById("stage");
+  const timeScroll = document.getElementById("timeScroll");
+  const tlShell = document.querySelector(".timeline-shell");
+  if (!laneV1) return;
+  let dragDepth = 0;
+  const targets = [laneV1, laneV2, stageEl, timeScroll].filter(Boolean);
+  const mark = (on) => {
+    targets.forEach((el) => el.classList.toggle("video-drop-target", on));
+    if (tlShell) tlShell.classList.toggle("video-drop-target", on);
+  };
+  const isVideoDrag = (ev) => {
+    if (!ev.dataTransfer) return false;
+    const types = Array.from(ev.dataTransfer.types || []);
+    if (types.includes(VIDEO_PATH_DRAG)) return true;
+    if (types.includes(MUSIC_PATH_DRAG) && !types.includes("Files")) return false;
+    return types.includes("Files");
+  };
+  const onEnter = (ev) => {
+    if (!isVideoDrag(ev)) return;
+    ev.preventDefault();
+    dragDepth += 1;
+    mark(true);
+  };
+  const onOver = (ev) => {
+    if (!isVideoDrag(ev)) return;
+    ev.preventDefault();
+    ev.dataTransfer.dropEffect = "copy";
+    mark(true);
+  };
+  const onLeave = (ev) => {
+    if (!isVideoDrag(ev)) return;
+    ev.preventDefault();
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) mark(false);
+  };
+  const onDrop = (ev) => {
+    if (!isVideoDrag(ev)) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    dragDepth = 0;
+    mark(false);
+    const diskPath = ev.dataTransfer.getData(VIDEO_PATH_DRAG);
+    if (diskPath) {
+      assignVideoFile(null, diskPath);
+      return;
+    }
+    const file = ev.dataTransfer.files && ev.dataTransfer.files[0];
+    if (!file) return;
+    if (isMusicFile(file) && !isVideoFile(file)) {
+      setStatus("Per la musica usa la traccia A2.", "bad");
+      return;
+    }
     assignVideoFile(file);
+  };
+  targets.forEach((el) => {
+    el.addEventListener("dragenter", onEnter);
+    el.addEventListener("dragover", onOver);
+    el.addEventListener("dragleave", onLeave);
+    el.addEventListener("drop", onDrop);
   });
 })();
 document.getElementById("sourceUrl").addEventListener("input", refreshVideoImport);
 document.getElementById("pickLogo").onclick = () => document.getElementById("logoFile").click();
+document.getElementById("logoCornerSeg").addEventListener("click", (event) => {
+  const btn = event.target.closest("button[data-corner]");
+  if (!btn) return;
+  remember();
+  applyLogoCorner(btn.dataset.corner);
+  renderClips();
+});
 document.getElementById("pickMusic").onclick = () => document.getElementById("musicFile").click();
-document.getElementById("videoFile").addEventListener("change", () => {
+document.getElementById("videoFile").addEventListener("change", async () => {
   const file = document.getElementById("videoFile").files[0];
-  if (!file) return;
-  importedId = "";
-  importedName = "";
-  if (videoUrl) URL.revokeObjectURL(videoUrl);
-  videoUrl = URL.createObjectURL(file);
-  loadingMain = true;
-  angles = [{ name: file.name, file, url: videoUrl, importId: "", duration: 0 }];
-  vid.dataset.angle = "0";
-  vid.src = videoUrl;
-  bgvid.src = videoUrl;
-  renderAngles();
-  applyLook();
-  refreshVideoImport();
+  document.getElementById("videoFile").value = "";
+  await ingestVideoFile(file);
 });
 document.getElementById("logoFile").addEventListener("change", () => { updateLogo(); renderClips(); });
 document.getElementById("musicFile").addEventListener("change", () => { updateMusic(); renderClips(); });
+(function wireMusicLaneDrop() {
+  const row = document.getElementById("rowTrackMusic");
+  const lane = lanes.music;
+  if (!row || !lane) return;
+  let dragDepth = 0;
+  const mark = (on) => {
+    lane.classList.toggle("music-drop-target", on);
+    row.classList.toggle("music-drop-target", on);
+  };
+  const hasFiles = (ev) => {
+    if (!ev.dataTransfer) return false;
+    const types = Array.from(ev.dataTransfer.types || []);
+    return types.includes("Files") || types.includes(MUSIC_PATH_DRAG);
+  };
+  [lane, row].forEach((el) => {
+    el.addEventListener("dragenter", (ev) => {
+      if (!hasFiles(ev)) return;
+      ev.preventDefault();
+      dragDepth += 1;
+      mark(true);
+    });
+    el.addEventListener("dragover", (ev) => {
+      if (!hasFiles(ev)) return;
+      ev.preventDefault();
+      ev.dataTransfer.dropEffect = "copy";
+      mark(true);
+    });
+    el.addEventListener("dragleave", (ev) => {
+      if (!hasFiles(ev)) return;
+      ev.preventDefault();
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) mark(false);
+    });
+    el.addEventListener("drop", (ev) => {
+      if (!hasFiles(ev)) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      dragDepth = 0;
+      mark(false);
+      const dropStart = laneClientXToSource(ev.clientX, lane);
+      const diskPath = ev.dataTransfer.getData(MUSIC_PATH_DRAG);
+      if (diskPath) {
+        assignMusicFromPath(diskPath, "", dropStart).catch((err) => setStatus(err.message || "Musica non disponibile.", "bad"));
+        return;
+      }
+      const file = ev.dataTransfer.files && ev.dataTransfer.files[0];
+      if (!file) return;
+      if (!isMusicFile(file)) {
+        if (isVideoFile(file)) assignVideoFile(file);
+        else setStatus("Trascina un file audio su A2.", "bad");
+        return;
+      }
+      assignMusicFile(file, dropStart);
+    });
+  });
+})();
+async function consumePendingMusic() {
+  try {
+    const response = await fetch("/api/pending-music");
+    if (!response.ok) return;
+    const info = await response.json();
+    if (info && info.media) await window.vicecutAdoptMusicPath(info);
+  } catch (_) {}
+}
 vid.addEventListener("error", () => {
   if (!vid.currentSrc || !vid.error) return;
   setStatus("Il video non si apre nel lettore.", "bad");
@@ -3859,6 +5484,7 @@ vid.addEventListener("loadedmetadata", () => {
   loadingMain = false;
   if (angles[0]) angles[0].duration = dur;
   applyAutoTimelineCuts(dur);
+  if (musicKey) ensureMusicClip(false);
   playhead = 0;
   edit.markIn = null;
   edit.markOut = null;
@@ -3868,8 +5494,8 @@ vid.addEventListener("loadedmetadata", () => {
   fitZoom();
   syncMedia(true);
   const cutMsg = autoCutStatusText();
-  if (cutMsg) setStatus(cutMsg + " — premi Riproduci.", "ok");
-  else if (importedName) setStatus(importedName + " — premi Riproduci.", "ok");
+  if (cutMsg) setStatus(cutMsg + " — premi ▶.", "ok");
+  else if (importedName) setStatus(importedName + " — premi ▶.", "ok");
 });
 function openDownloaded(info) {
   importedId = info.id || info.importId;
@@ -3886,6 +5512,7 @@ function openDownloaded(info) {
   renderAngles();
   applyLook();
   refreshVideoImport();
+  setAppMode("edit");
 }
 async function importLink() {
   if (phoneBlock("I link dei video si scaricano con ViceCut sul Mac.")) return;
@@ -3992,9 +5619,7 @@ document.addEventListener("keydown", (event) => {
     else shuttle = shuttle <= -1 ? Math.max(-4, shuttle - 1) : -1;
     playing = true;
     ensureAudio();
-    const playBtnOn = document.getElementById("playBtn");
-    playBtnOn.textContent = "Pausa";
-    playBtnOn.classList.add("playing");
+    setPlayButtonUi(true);
     applyLook();
   } else if (key === "i") setMark("in");
   else if (key === "o") setMark("out");
@@ -4164,7 +5789,7 @@ function applyBeatMarkers(times, source, truncated) {
   setStatus(text, "ok");
 }
 document.getElementById("beatBtn").onclick = async () => {
-  const hasMusic = Boolean(document.getElementById("musicFile").files[0] || (edit.useDefaultMusic && defaults.music));
+  const hasMusic = Boolean(musicAdoptId || document.getElementById("musicFile").files[0] || (edit.useDefaultMusic && defaults.music));
   if (!angles.length) {
     setStatus(hasMusic ? "Prima serve un video sulla timeline." : "Scegli una musica, oppure un video con audio.", "bad");
     return;
@@ -4188,6 +5813,37 @@ document.getElementById("keysBtn").onclick = () => { document.getElementById("ke
 document.getElementById("closeKeys").onclick = () => { document.getElementById("keymap").hidden = true; };
 document.getElementById("keymap").onclick = (event) => {
   if (event.target.id === "keymap") document.getElementById("keymap").hidden = true;
+};
+document.getElementById("exportSrt").onclick = async () => {
+  if (!captions.length) {
+    setStatus("Non ci sono sottotitoli da esportare.", "bad");
+    return;
+  }
+  if (phoneBlock("Esportare SRT si fa con ViceCut sul Mac.")) return;
+  const name = interchangeBaseName() + ".srt";
+  const text = buildSrtExportText();
+  if (vicecutNativeSaveAvailable()) {
+    const result = await vicecutPromptSaveText(text, name);
+    if (result.cancelled) {
+      setStatus("Salvataggio annullato.", "");
+      return;
+    }
+    setStatus("SRT salvato come " + (result.name || name) + ".", "ok");
+    if (result.path) {
+      lastRevealPath = result.path;
+      document.getElementById("revealBtn").hidden = false;
+      document.getElementById("revealBtn").onclick = () => revealInFinder(lastRevealPath);
+    }
+    return;
+  }
+  const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(url);
+  setStatus("SRT pronto come " + name + ".", "ok");
 };
 document.getElementById("importSrt").onclick = () => document.getElementById("srtFile").click();
 document.getElementById("srtFile").addEventListener("change", () => {
@@ -4338,6 +5994,45 @@ document.getElementById("silenceBtn").onclick = async () => {
     button.disabled = false;
   }
 };
+function buildSrtExportText() {
+  const speed = edit.speed || 1;
+  const lines = [];
+  let index = 1;
+  const stamp = (seconds) => {
+    const s = Math.max(0, seconds);
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const whole = Math.floor(s % 60);
+    const ms = Math.round((s - Math.floor(s)) * 1000);
+    return (
+      String(h).padStart(2, "0") + ":" +
+      String(m).padStart(2, "0") + ":" +
+      String(whole).padStart(2, "0") + "," +
+      String(ms).padStart(3, "0")
+    );
+  };
+  captions.forEach((cue) => {
+    const start = cue.start / speed;
+    const end = cue.end / speed;
+    if (end - start < 0.05) return;
+    lines.push(String(index));
+    lines.push(stamp(start) + " --> " + stamp(end));
+    lines.push(cue.text);
+    lines.push("");
+    index += 1;
+  });
+  return lines.join("\n");
+}
+async function offerNativeSaveForPath(filePath, label, defaultName) {
+  if (!vicecutNativeSaveAvailable() || !filePath) return { cancelled: false, native: false };
+  const name = defaultName || filePath.split("/").pop() || "file";
+  const result = await vicecutPromptSavePath(filePath, name);
+  if (result.cancelled) {
+    setStatus("Salvataggio annullato.", "");
+    return result;
+  }
+  return result;
+}
 async function exportInterchange(kind, label, path) {
   if (!angles.length) {
     setStatus("Scegli prima un video.", "bad");
@@ -4351,8 +6046,25 @@ async function exportInterchange(kind, label, path) {
     const response = await fetch(path, { method: "POST", body: projectBody() });
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error || label + " non riuscito.");
-    setStatus(label + " pronto\n" + payload.path, "ok");
-    lastRevealPath = payload.path || "";
+    const ext = { xml: ".xml", otio: ".otio", edl: ".edl" }[kind] || "";
+    const defaultName = interchangeBaseName() + ext;
+    if (vicecutNativeSaveAvailable()) {
+      const saved = await offerNativeSaveForPath(payload.path, label, defaultName);
+      if (saved.cancelled) return;
+      const reveal = saved.path || payload.path;
+      lastRevealPath = reveal;
+      setStatus(label + " salvato come " + (saved.name || defaultName) + ".", "ok");
+      if (captions.length) {
+        const srtPath = String(payload.path).replace(/\.[^./]+$/, ".srt");
+        const srtResult = await offerNativeSaveForPath(srtPath, "SRT", interchangeBaseName() + ".srt");
+        if (!srtResult.cancelled && srtResult.path) {
+          setStatus(label + " e SRT salvati.", "ok");
+        }
+      }
+    } else {
+      setStatus(label + " pronto\n" + payload.path, "ok");
+      lastRevealPath = payload.path || "";
+    }
     document.getElementById("revealBtn").hidden = false;
     document.getElementById("revealBtn").onclick = () => revealInFinder(lastRevealPath);
   } catch (error) {
@@ -4412,6 +6124,23 @@ document.getElementById("xmlFile").addEventListener("change", async () => {
   }
 });
 
+(function () {
+  const match = location.hash.match(/^#session=([A-Za-z0-9+/=]+)$/);
+  if (!match) return;
+  const encoded = match[1];
+  location.hash = "";
+  window.vicecutHashSession = encoded;
+})();
+function consumeHashSession() {
+  if (window.vicecutDidIngest || !window.vicecutHashSession) return false;
+  try {
+    const doc = JSON.parse(atob(window.vicecutHashSession));
+    window.vicecutHashSession = "";
+    if (ingestProjectDocument(doc, "Sessione ripristinata.")) return true;
+  } catch (_) {}
+  window.vicecutHashSession = "";
+  return false;
+}
 fetch("/api/defaults").then((response) => response.json()).then((data) => {
   defaults = data;
   if (data.platform === "ios") {
@@ -4445,16 +6174,53 @@ fetch("/api/defaults").then((response) => response.json()).then((data) => {
   }
   if (data.error) setStatus(data.error, "bad");
   applyLook();
-  if (!angles.length) {
-    fetch("/api/recent").then((response) => response.json()).then((recent) => {
-      if (!recent.found || angles.length) return;
-      openDownloaded(recent);
-      setStatus(recent.name + " — premi Riproduci.", "ok");
-    }).catch(() => {});
+  refreshProjectBin();
+  let restored = false;
+  if (window.__VICECUT_BOOT_DOC_B64__) {
+    try {
+      const bootDoc = JSON.parse(atob(window.__VICECUT_BOOT_DOC_B64__));
+      delete window.__VICECUT_BOOT_DOC_B64__;
+      restored = ingestProjectDocument(bootDoc, "Sessione ripristinata.");
+    } catch (_) {
+      restored = false;
+    }
+  } else if (window.__VICECUT_BOOT_DOC__) {
+    const bootDoc = window.__VICECUT_BOOT_DOC__;
+    delete window.__VICECUT_BOOT_DOC__;
+    restored = ingestProjectDocument(bootDoc, "Sessione ripristinata.");
   }
+  if (!restored) restored = consumeHashSession();
+  const restorePromise = restored
+    ? Promise.resolve(true)
+    : restoreAutosavedSession();
+  restorePromise.then((ok) => {
+    restored = Boolean(ok);
+    window.name = restored ? "vicecut-restored" : "vicecut-empty";
+    document.title = restored
+      ? "ViceCut · " + clips.length + " tagli · " + effectiveMusicClips().length + " musica"
+      : "ViceCut · ripristino non riuscito";
+    if (restored) {
+      const label = musicAdoptName || fileLabel("musicFile") || (musicTimelineActive() ? "Musica" : "");
+      if (label && musicTimelineActive()) {
+        const n = effectiveMusicClips().length;
+        setStatus(label + " su A2" + (n > 1 ? " (" + n + " clip)" : "") + " — sessione ripristinata.", "ok");
+      }
+      return;
+    }
+    consumePendingMusic();
+    if (!angles.length) {
+      fetch("/api/recent").then((response) => response.json()).then((recent) => {
+        if (!recent.found || angles.length) return;
+        openDownloaded(recent);
+        setStatus(recent.name + " — premi ▶.", "ok");
+      }).catch(() => {});
+    }
+  });
 }).catch(() => applyLook());
 document.body.dataset.mode = "edit";
 document.querySelectorAll("#transformSection, #cropSection").forEach((section) => { section.hidden = false; });
+paintAllVolFaders();
+paintAllUiRanges();
 renderClips();
 refreshVideoImport();
 requestAnimationFrame(frame);
