@@ -987,6 +987,87 @@ def resolve_import(import_id):
     return None
 
 
+def ensure_video_thumb(import_id):
+    video = resolve_import(import_id)
+    if not video:
+        return None
+    thumb = os.path.join(os.path.dirname(video), "thumb.jpg")
+    try:
+        if os.path.isfile(thumb) and os.path.getmtime(thumb) >= os.path.getmtime(video) and os.path.getsize(thumb) > 0:
+            return thumb
+    except OSError:
+        pass
+    try:
+        ffmpeg = find_ffmpeg()
+    except RuntimeError:
+        return None
+    tmp = thumb + ".tmp.jpg"
+    cmd = [
+        ffmpeg, "-y", "-ss", "2", "-i", video,
+        "-frames:v", "1", "-vf", "scale=480:-2",
+        "-q:v", "4", tmp,
+    ]
+    try:
+        subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20, check=False)
+        if os.path.isfile(tmp) and os.path.getsize(tmp) > 0:
+            os.replace(tmp, thumb)
+            return thumb
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    if os.path.isfile(tmp):
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+    return thumb if os.path.isfile(thumb) else None
+
+
+def resolve_music_bin_file(name):
+    if not name:
+        return None
+    for entry in music_bin_entries():
+        if entry.get("name") == name and entry.get("path") and os.path.isfile(entry["path"]):
+            return entry["path"]
+    return None
+
+
+def ensure_music_wave(audio_path):
+    if not audio_path or not os.path.isfile(audio_path):
+        return None
+    try:
+        stat = os.stat(audio_path)
+    except OSError:
+        return None
+    TMP.mkdir(parents=True, exist_ok=True)
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.basename(audio_path))[:80]
+    dest = TMP / ("wave-%s-%s-%s-368x248.png" % (safe, int(stat.st_mtime), stat.st_size))
+    if dest.is_file() and dest.stat().st_size > 0:
+        return str(dest)
+    try:
+        ffmpeg = find_ffmpeg()
+    except RuntimeError:
+        return None
+    tmp = str(dest) + ".tmp.png"
+    cmd = [
+        ffmpeg, "-y", "-i", audio_path,
+        "-filter_complex", "showwavespic=s=368x248:colors=#7eb6d6",
+        "-frames:v", "1", tmp,
+    ]
+    try:
+        subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=25, check=False)
+        if os.path.isfile(tmp) and os.path.getsize(tmp) > 0:
+            os.replace(tmp, dest)
+            return str(dest)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    if os.path.isfile(tmp):
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+    return str(dest) if dest.is_file() else None
+
+
 def normalize_music_clips_raw(raw):
     clips = raw.get("musicClips") if isinstance(raw, dict) else None
     if not isinstance(clips, list) or not clips:
@@ -5270,6 +5351,48 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/default-music":
             self.send_known(default_music_path(), "audio/mpeg")
+            return
+        if path == "/music-bin":
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            name = (query.get("name") or [""])[0]
+            chosen = None
+            for entry in music_bin_entries():
+                if entry.get("name") == name:
+                    chosen = entry.get("path")
+                    break
+            if not chosen or not os.path.isfile(chosen):
+                self.send_error(404)
+                return
+            self.send_known(chosen, audio_content_type(chosen))
+            return
+        if path == "/video-thumb":
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            import_id = (query.get("id") or [""])[0]
+            if not re.fullmatch(r"[a-f0-9]{32}", import_id or ""):
+                self.send_error(404)
+                return
+            thumb = ensure_video_thumb(import_id)
+            if not thumb:
+                self.send_error(404)
+                return
+            self.send_known(thumb, "image/jpeg")
+            return
+        if path == "/music-wave":
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            audio = None
+            import_id = (query.get("id") or [""])[0]
+            name = (query.get("name") or [""])[0]
+            if import_id:
+                audio = resolve_music_import(import_id)
+            elif name:
+                audio = resolve_music_bin_file(name)
+            else:
+                audio = default_music_path()
+            wave = ensure_music_wave(audio) if audio else None
+            if not wave:
+                self.send_error(404)
+                return
+            self.send_known(wave, "image/png")
             return
         if path.startswith("/media/"):
             import_id = path[len("/media/") :]
