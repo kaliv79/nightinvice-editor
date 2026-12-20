@@ -1,0 +1,22 @@
+ViceCut vendor notice
+
+Python 3.12.16
+- Build: python-build-standalone 20261215 (Astral), install_only_stripped
+- License: Python Software Foundation License
+- Build scripts: Mozilla Public License 2.0
+- Files: PYTHON-LICENSE.txt, PYTHON-BUILD-STANDALONE-LICENSE.txt
+- Source: https://github.com/astral-sh/python-build-standalone/releases/tag/20261215
+
+ffmpeg / ffprobe 8.1 (Windows, Linux)
+- Build: BtbN FFmpeg-Builds, gpl static
+- License: GPL-3.0-or-later because the build includes libx264 and other GPL libraries
+- File: FFMPEG-GPL-3.0.txt
+- Corresponding source: https://github.com/BtbN/FFmpeg-Builds and https://ffmpeg.org/releases/
+- ViceCut does not ship the GPL sources in the git repository.
+
+ffmpeg / ffprobe 9.1 (macOS)
+- Build: Martin Riedl static release builds
+- License: GPL-3.0-or-later (--enable-gpl --enable-version3, includes x264)
+- File: FFMPEG-GPL-3.0.txt
+- Corresponding source: https://ffmpeg.org/releases/ and https://ffmpeg.martin-riedl.de/
+- ViceCut does not ship the GPL sources in the git repository.

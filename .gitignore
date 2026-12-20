@@ -2,6 +2,7 @@ tmp/
 exports/
 imports/
 dist/
+vendor/
 xcuserdata/
 *.xcuserstate
 __pycache__/

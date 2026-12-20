@@ -30,7 +30,7 @@ TMP = ROOT / "tmp"
 IMPORTS = ROOT / "imports"
 BAD_LINK = "Incolla un link http o https del video."
 BAD_SCHEME = "Il link deve iniziare con http o https."
-YTDLP_MISSING = "Per importare i link serve yt-dlp. Nel Terminale: brew install yt-dlp"
+YTDLP_MISSING = "Per importare i link serve yt-dlp. Installalo e riprova (su Mac: brew install yt-dlp)."
 NIV_DESKTOP_LOGO = Path.home() / "Desktop" / "niv-logo.png"
 LEGACY_DESKTOP_LOGO = Path.home() / "Desktop" / "Logo angolo NightInVice.png"
 
@@ -41,8 +41,12 @@ def default_logo_path():
     if LEGACY_DESKTOP_LOGO.is_file():
         return str(LEGACY_DESKTOP_LOGO)
     return str(NIV_DESKTOP_LOGO)
-DEFAULT_MUSIC = "/Users/quaregna/Desktop/mp3/ViceCut 120 BPM copia.mp3"
-DESKTOP_MUSIC_BIN = Path.home() / "Desktop" / "mp3" / "ViceCut 120 BPM copia.mp3"
+MUSIC_FILENAMES = (
+    "ViceCut 120 BPM export.mp3",
+    "ViceCut 120 BPM copia.mp3",
+    "ViceCut 120 BPM.mp3",
+    "Flour on the Handle.mp3",
+)
 SESSION_FILE = ROOT / "autosave.vicecut.json"
 UI_PREFS_FILE = ROOT / "ui-prefs.json"
 VIDEO_EXT = {".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi"}
@@ -62,11 +66,18 @@ FORMATS = {
 LOGO_MARGIN = 0.03
 LOGO_CORNERS = frozenset({"tl", "tr", "bl", "br"})
 QUALITY_CRF = {"low": "28", "medium": "23", "high": "20", "very_high": "16"}
-FONT_CANDIDATES = (
-    "/System/Library/Fonts/Supplemental/Arial.ttf",
-    "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
-    "/Library/Fonts/Arial.ttf",
-    "/System/Library/Fonts/Helvetica.ttc",
+FONT_FILENAMES = (
+    "LiberationSans-Regular.ttf",
+    "Arial.ttf",
+    "arial.ttf",
+    "Arial Unicode.ttf",
+    "segoeui.ttf",
+    "SegoeUI.ttf",
+    "DejaVuSans.ttf",
+    "FreeSans.ttf",
+    "NotoSans-Regular.ttf",
+    "Helvetica.ttc",
+    "Times New Roman.ttf",
 )
 
 JOBS = {}
@@ -89,11 +100,38 @@ _FFMPEG = None
 _HAS_DRAWTEXT = None
 
 
+def bundled_ffmpeg_candidates():
+    names = ("ffmpeg.exe", "ffmpeg") if os.name == "nt" else ("ffmpeg",)
+    roots = [
+        ROOT / "vendor" / "ffmpeg",
+        ROOT / "ffmpeg",
+        ROOT.parent / "vendor" / "ffmpeg",
+    ]
+    machine = (os.uname().machine if hasattr(os, "uname") else "").lower()
+    if sys.platform == "darwin":
+        keys = ["macos-arm64" if machine in {"arm64", "aarch64"} else "macos-x64", "macos-arm64", "macos-x64"]
+    elif sys.platform.startswith("linux"):
+        keys = ["linux-x64", "linux-arm64"]
+    elif os.name == "nt":
+        keys = ["windows-x64"]
+    else:
+        keys = []
+    found = []
+    for root in roots:
+        for name in names:
+            found.append(str(root / name))
+        for key in keys:
+            for name in names:
+                found.append(str(root / key / name))
+    return found
+
+
 def find_ffmpeg():
     global _FFMPEG
     if _FFMPEG:
         return _FFMPEG
     candidates = []
+    candidates.extend(bundled_ffmpeg_candidates())
     found = shutil.which("ffmpeg")
     if found:
         candidates.append(found)
@@ -101,22 +139,33 @@ def find_ffmpeg():
         [
             "/opt/homebrew/bin/ffmpeg",
             "/usr/local/bin/ffmpeg",
+            "/usr/bin/ffmpeg",
+            "C:\\ffmpeg\\bin\\ffmpeg.exe",
+            os.path.expandvars(r"%LOCALAPPDATA%\Microsoft\WinGet\Links\ffmpeg.exe"),
         ]
     )
     for candidate in candidates:
         if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
             _FFMPEG = candidate
             return candidate
-    raise RuntimeError(
-        "ffmpeg non è installato. Nel Terminale scrivi: brew install ffmpeg"
-    )
+    raise RuntimeError(FFMPEG_MISSING)
+
+
+FFMPEG_MISSING = (
+    "ffmpeg non è installato. "
+    "Mac: brew install ffmpeg. "
+    "Windows: winget install ffmpeg. "
+    "Linux: sudo apt install ffmpeg."
+)
 
 
 def find_ffprobe():
     ffmpeg = find_ffmpeg()
-    sibling = os.path.join(os.path.dirname(ffmpeg), "ffprobe")
-    if os.path.isfile(sibling) and os.access(sibling, os.X_OK):
-        return sibling
+    folder = os.path.dirname(ffmpeg)
+    for name in (("ffprobe.exe", "ffprobe") if os.name == "nt" else ("ffprobe",)):
+        sibling = os.path.join(folder, name)
+        if os.path.isfile(sibling) and os.access(sibling, os.X_OK):
+            return sibling
     found = shutil.which("ffprobe")
     if found:
         return found
@@ -149,11 +198,202 @@ def ffmpeg_has_filter(name):
     return found
 
 
-def find_font():
-    for path in FONT_CANDIDATES:
-        if os.path.isfile(path):
-            return path
+def music_search_dirs():
+    home = Path.home()
+    dirs = [
+        ROOT / "mp3",
+        home / "mp3",
+        home / "Desktop" / "mp3",
+        home / "Music" / "mp3",
+        home / "Music",
+        home / "Scrivania" / "mp3",
+    ]
+    extra = os.environ.get("VICECUT_MUSIC_DIR", "").strip()
+    if extra:
+        dirs.insert(0, Path(extra).expanduser())
+    seen = set()
+    out = []
+    for folder in dirs:
+        try:
+            resolved = folder.expanduser().resolve()
+        except OSError:
+            resolved = folder
+        key = str(resolved)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(folder)
+    return out
+
+
+def find_music_file(names=None):
+    wanted = tuple(names) if names else MUSIC_FILENAMES
+    for folder in music_search_dirs():
+        for name in wanted:
+            path = folder / name
+            try:
+                if path.is_file() and path.stat().st_size > 0:
+                    return str(path)
+            except OSError:
+                continue
     return None
+
+
+def default_music_path():
+    return find_music_file() or ""
+
+
+def desktop_music_bin_path():
+    return find_music_file(("ViceCut 120 BPM copia.mp3", "ViceCut 120 BPM export.mp3", "ViceCut 120 BPM.mp3"))
+
+
+def font_search_dirs():
+    home = Path.home()
+    dirs = []
+    if sys.platform == "darwin":
+        dirs.extend(
+            [
+                Path("/System/Library/Fonts/Supplemental"),
+                Path("/System/Library/Fonts"),
+                Path("/Library/Fonts"),
+                home / "Library" / "Fonts",
+            ]
+        )
+    elif sys.platform == "win32":
+        dirs.append(Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts")
+        local = os.environ.get("LOCALAPPDATA")
+        if local:
+            dirs.append(Path(local) / "Microsoft" / "Windows" / "Fonts")
+    else:
+        dirs.extend(
+            [
+                Path("/usr/share/fonts/truetype/liberation"),
+                Path("/usr/share/fonts/truetype/dejavu"),
+                Path("/usr/share/fonts/truetype/freefont"),
+                Path("/usr/share/fonts/truetype"),
+                Path("/usr/share/fonts"),
+                Path("/usr/local/share/fonts"),
+                home / ".fonts",
+                home / ".local" / "share" / "fonts",
+            ]
+        )
+    dirs.append(ROOT / "fonts")
+    extra = os.environ.get("VICECUT_FONT_DIR", "").strip()
+    if extra:
+        dirs.insert(0, Path(extra).expanduser())
+    return dirs
+
+
+def find_font():
+    names = []
+    for name in FONT_FILENAMES:
+        if name not in names:
+            names.append(name)
+    walk_roots = {
+        ROOT / "fonts",
+        Path("/usr/share/fonts"),
+        Path("/usr/share/fonts/truetype"),
+        Path("/usr/local/share/fonts"),
+        Path.home() / ".fonts",
+        Path.home() / ".local" / "share" / "fonts",
+    }
+    for folder in font_search_dirs():
+        try:
+            if not folder.is_dir():
+                continue
+        except OSError:
+            continue
+        for name in names:
+            path = folder / name
+            try:
+                if path.is_file():
+                    return str(path)
+            except OSError:
+                continue
+        if folder in walk_roots:
+            try:
+                for child in folder.rglob("*"):
+                    if child.is_file() and child.name in names:
+                        return str(child)
+            except OSError:
+                continue
+    fc_list = shutil.which("fc-list")
+    if fc_list:
+        try:
+            result = subprocess.run(
+                [fc_list, "-f", "%{file}\n", ":family=Sans"],
+                capture_output=True,
+                text=True,
+                timeout=8,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            result = None
+        if result:
+            for line in result.stdout.splitlines():
+                path = line.strip()
+                if path and os.path.isfile(path) and path.lower().endswith((".ttf", ".otf", ".ttc")):
+                    return path
+    bundled = ROOT / "fonts" / "LiberationSans-Regular.ttf"
+    if bundled.is_file():
+        return str(bundled)
+    return None
+
+
+def open_local_path(path, reveal=False):
+    target = os.path.abspath(str(path))
+    if sys.platform == "darwin":
+        if reveal and os.path.isfile(target):
+            subprocess.run(["open", "-R", target], check=False)
+        else:
+            subprocess.run(["open", target], check=False)
+        return True
+    if sys.platform == "win32":
+        if reveal and os.path.isfile(target):
+            subprocess.run(["explorer", "/select,", target], check=False)
+        else:
+            folder = target if os.path.isdir(target) else os.path.dirname(target)
+            try:
+                os.startfile(folder)  # type: ignore[attr-defined]
+            except OSError:
+                subprocess.run(["explorer", folder], check=False)
+        return True
+    folder = target if os.path.isdir(target) else os.path.dirname(target)
+    opener = shutil.which("xdg-open") or shutil.which("gio")
+    if opener:
+        args = [opener, "open", folder] if os.path.basename(opener) == "gio" else [opener, folder]
+        subprocess.run(args, check=False)
+        return True
+    return False
+
+
+def open_external_url(url):
+    target = str(url or "").strip()
+    if not target:
+        return False
+    if sys.platform == "darwin":
+        subprocess.run(["open", target], check=False)
+        return True
+    if sys.platform == "win32":
+        try:
+            os.startfile(target)  # type: ignore[attr-defined]
+            return True
+        except OSError:
+            subprocess.run(["cmd", "/c", "start", "", target], check=False)
+            return True
+    opener = shutil.which("xdg-open") or shutil.which("gio")
+    if opener:
+        args = [opener, "open", target] if os.path.basename(opener) == "gio" else [opener, target]
+        subprocess.run(args, check=False)
+        return True
+    try:
+        webbrowser.open(target)
+        return True
+    except webbrowser.Error:
+        return False
+
+
+def bulk_automation_supported():
+    return sys.platform == "darwin"
 
 
 def num(raw, key, default, lo, hi):
@@ -791,15 +1031,35 @@ def resolve_music_for_settings(settings, upload_path):
         adopted = resolve_music_import(import_id)
         if adopted:
             return adopted
-    if settings.get("useDefaultMusic") and os.path.isfile(DEFAULT_MUSIC):
-        return DEFAULT_MUSIC
+    music = default_music_path()
+    if settings.get("useDefaultMusic") and music and os.path.isfile(music):
+        return music
     return None
 
 
 def music_bin_entries():
     items = []
-    if DESKTOP_MUSIC_BIN.is_file():
-        items.append({"name": DESKTOP_MUSIC_BIN.name, "path": str(DESKTOP_MUSIC_BIN)})
+    seen = set()
+    preferred = desktop_music_bin_path()
+    candidates = []
+    if preferred:
+        candidates.append(preferred)
+    found = default_music_path()
+    if found:
+        candidates.append(found)
+    for folder in music_search_dirs():
+        for name in MUSIC_FILENAMES:
+            path = folder / name
+            try:
+                if path.is_file():
+                    candidates.append(str(path))
+            except OSError:
+                continue
+    for path in candidates:
+        if path in seen:
+            continue
+        seen.add(path)
+        items.append({"name": os.path.basename(path), "path": path})
     return items
 
 
@@ -839,6 +1099,201 @@ def write_ui_prefs(prefs):
         UI_PREFS_FILE.write_text(json.dumps(prefs, ensure_ascii=False), encoding="utf-8")
     except OSError:
         pass
+
+
+CLIP_SUMMARY_GROUPS = (
+    ("youtube_long", "Long YouTube"),
+    ("youtube_short", "Short YouTube"),
+    ("facebook_long", "Long Facebook"),
+    ("facebook_short", "Short Facebook"),
+    ("instagram", "Instagram"),
+    ("tiktok", "TikTok"),
+)
+
+
+def clip_summary_roots():
+    home = Path.home()
+    roots = [
+        home / "Desktop" / "ViceCut clip youtube facebook",
+        home / "Scrivania" / "ViceCut clip youtube facebook",
+        ROOT / "ViceCut clip youtube facebook",
+    ]
+    extra = os.environ.get("VICECUT_CLIP_DIR", "").strip()
+    if extra:
+        roots.insert(0, Path(extra).expanduser())
+    seen = set()
+    out = []
+    for root in roots:
+        key = str(root)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(root)
+    return out
+
+
+def classify_ready_clip(path, folder_name=""):
+    name = path.name.lower()
+    folder = (folder_name or path.parent.name).lower()
+    if "instagram" in folder or "instagram" in name or name.endswith("-reel.mp4"):
+        return "instagram"
+    if "tiktok" in folder or "tiktok" in name:
+        return "tiktok"
+    if (
+        "facebook-short" in folder
+        or "facebook_short" in folder
+        or "facebook-short" in name
+        or "short-facebook" in name
+        or name.endswith("-short-facebook.mp4")
+        or ("facebook" in name and "short" in name)
+    ):
+        return "facebook_short"
+    if folder in {"facebook", "facebook-long", "facebook_long"} or name.endswith(
+        ("-facebook.mp4", "-long-facebook.mp4")
+    ) or ("facebook" in name and "short" not in name):
+        return "facebook_long"
+    if folder in {"shorts", "short", "youtube-shorts", "youtube-short"} or name.endswith(
+        ("-short.mp4", "-shorts.mp4", "-youtube-short.mp4", "-short-youtube.mp4")
+    ):
+        return "youtube_short"
+    if folder in {"youtube", "youtube-long", "youtube_long"} or name.endswith(
+        ("-youtube.mp4", "-long-youtube.mp4")
+    ) or ("youtube" in name and "short" not in name):
+        return "youtube_long"
+    return None
+
+
+def ready_clip_summary():
+    groups = {
+        key: {
+            "id": key,
+            "label": label,
+            "count": 0,
+            "folder": "",
+            "missing": True,
+            "note": "",
+            "files": [],
+        }
+        for key, label in CLIP_SUMMARY_GROUPS
+    }
+    inspected = []
+    found_root = None
+    for root in clip_summary_roots():
+        inspected.append(str(root))
+        if root.is_dir():
+            found_root = root
+            break
+    expected_folders = {
+        "youtube_long": "youtube",
+        "youtube_short": "shorts",
+        "facebook_long": "facebook",
+        "facebook_short": "facebook-shorts",
+        "instagram": "instagram",
+        "tiktok": "tiktok",
+    }
+    if not found_root:
+        for key, label in CLIP_SUMMARY_GROUPS:
+            groups[key]["note"] = (
+                "Cartella clip non trovata. Cercata: " + ", ".join(inspected)
+            )
+        return {
+            "root": "",
+            "rootMissing": True,
+            "inspected": inspected,
+            "groups": [groups[key] for key, _label in CLIP_SUMMARY_GROUPS],
+        }
+
+    folder_present = {}
+    for key, folder_name in expected_folders.items():
+        folder = found_root / folder_name
+        folder_present[key] = folder.is_dir()
+        if folder.is_dir():
+            groups[key]["folder"] = str(folder)
+            groups[key]["missing"] = False
+
+    video_files = []
+    try:
+        for item in found_root.rglob("*"):
+            if item.is_file() and item.suffix.lower() in VIDEO_EXT:
+                video_files.append(item)
+    except OSError:
+        video_files = []
+
+    for item in video_files:
+        group = classify_ready_clip(item, item.parent.name)
+        if not group:
+            continue
+        groups[group]["count"] += 1
+        groups[group]["missing"] = False
+        if not groups[group]["folder"]:
+            groups[group]["folder"] = str(item.parent)
+        if len(groups[group]["files"]) < 3:
+            groups[group]["files"].append(item.name)
+
+    for key, label in CLIP_SUMMARY_GROUPS:
+        row = groups[key]
+        expected = found_root / expected_folders[key]
+        if row["count"]:
+            row["note"] = "{0} file in {1}".format(row["count"], row["folder"] or str(found_root))
+            row["missing"] = False
+        elif folder_present.get(key):
+            row["note"] = "Cartella presente ma senza clip: " + str(expected)
+            row["folder"] = str(expected)
+            row["missing"] = False
+        else:
+            row["folder"] = str(expected)
+            row["missing"] = True
+            row["note"] = "Cartella mancante: " + str(expected)
+    return {
+        "root": str(found_root),
+        "rootMissing": False,
+        "inspected": inspected,
+        "groups": [groups[key] for key, _label in CLIP_SUMMARY_GROUPS],
+    }
+
+
+def export_needed_files(settings, video_paths, logo_path, music_path, logo_upload=False, music_upload=False):
+    missing = []
+    paths = video_paths if isinstance(video_paths, (list, tuple)) else [video_paths]
+    video_ok = False
+    for path in paths or []:
+        if path and os.path.isfile(path) and os.path.getsize(path) > 0:
+            video_ok = True
+            break
+    if not video_ok:
+        missing.append("video")
+    music_needed = bool(
+        music_upload
+        or settings.get("useDefaultMusic")
+        or settings.get("musicImportId")
+        or settings.get("musicClips")
+    )
+    if music_needed:
+        music_ok = bool(music_path and os.path.isfile(music_path) and os.path.getsize(music_path) > 0)
+        if settings.get("musicClips"):
+            music_ok = True
+            for clip in settings.get("musicClips") or []:
+                import_id = clip.get("musicImportId") or ""
+                resolved = resolve_music_import(import_id) if import_id else None
+                if not resolved:
+                    music_ok = False
+                    break
+        if not music_ok:
+            missing.append("musica")
+    logo_needed = bool(logo_upload or settings.get("useDefaultLogo"))
+    if logo_needed and not (logo_path and os.path.isfile(logo_path)):
+        missing.append("logo")
+    return missing
+
+
+def missing_files_message(missing):
+    labels = {"video": "video", "musica": "musica", "logo": "logo"}
+    names = [labels.get(item, item) for item in missing]
+    if not names:
+        return ""
+    if len(names) == 1:
+        return "Manca il file: " + names[0] + "."
+    return "Mancano i file: " + ", ".join(names) + "."
 
 
 def list_export_clips():
@@ -1221,10 +1676,30 @@ def plan_segments(start, end, clip_len):
     return segments
 
 
+FORMAT_FILE_TAGS = {
+    "youtube": "long-youtube",
+    "youtube_long": "long-youtube",
+    "youtube_short": "short-youtube",
+    "short": "short-youtube",
+    "instagram": "instagram",
+    "facebook_long": "long-facebook",
+    "square": "long-facebook",
+    "facebook_short": "short-facebook",
+    "tiktok": "tiktok",
+    "classic": "classic",
+    "tela": "tela",
+}
+
+
+def format_file_tag(fmt):
+    key = str(fmt or "youtube_long")
+    return FORMAT_FILE_TAGS.get(key, key.replace("_", "-"))
+
+
 def clip_output_name(output_name, index, count, variant):
     stem = output_name[:-4] if str(output_name).lower().endswith(".mp4") else str(output_name)
     width = max(2, len(str(count)))
-    return "{0}-clip-{1:0{2}d}-{3}.mp4".format(stem, index, width, variant)
+    return "{0}-clip-{1:0{2}d}-{3}.mp4".format(stem, index, width, format_file_tag(variant))
 
 
 def social_variants(settings):
@@ -1236,23 +1711,11 @@ def social_variants(settings):
             return (("tela", width, height),)
         fmt = settings.get("format") or "youtube"
         preset = FORMATS.get(fmt, FORMATS["youtube"])
-        names = {
-            "youtube": "youtube",
-            "youtube_long": "youtube",
-            "youtube_short": "verticale",
-            "instagram": "verticale",
-            "facebook_long": "quadrato",
-            "facebook_short": "verticale",
-            "tiktok": "verticale",
-            "short": "verticale",
-            "square": "quadrato",
-            "classic": "classico",
-        }
-        return ((names.get(fmt, fmt), preset[0], preset[1]),)
+        return ((format_file_tag(fmt), preset[0], preset[1]),)
     return (
-        ("youtube", 1920, 1080),
-        ("verticale", 1080, 1920),
-        ("quadrato", 1080, 1080),
+        ("long-youtube", 1920, 1080),
+        ("short-youtube", 1080, 1920),
+        ("long-facebook", 1080, 1080),
     )
 
 
@@ -1634,7 +2097,7 @@ def build_graph(
     elif text_mode == "drawtext":
         font = find_font()
         if not font:
-            raise RuntimeError("Non trovo Arial né Helvetica su questo Mac.")
+            raise RuntimeError("Non trovo un font utilizzabile per il titolo.")
         font_px = max(12, int(round(settings["textSize"] * height)))
         text_x = int(round(settings["textX"] * width))
         text_y = int(round(settings["textY"] * height))
@@ -2017,8 +2480,8 @@ def render_shape_png(path, width, height, kind, x_frac, y_frac, w_frac, h_frac, 
     write_png(path, width, height, buf)
 
 
-def render_title_png(path, text, width, height, x_frac, y_frac, size_frac, color="#ffffff"):
-    """Disegna il titolo in Arial. Si usa se ffmpeg non ha drawtext."""
+def render_title_png_coretext(path, text, width, height, x_frac, y_frac, size_frac, color="#ffffff"):
+    """Disegna il titolo con CoreText. Solo macOS, se ffmpeg non ha drawtext."""
     cf = _framework("CoreFoundation")
     ct = _framework("CoreText")
     cg = _framework("CoreGraphics")
@@ -2148,6 +2611,488 @@ def render_title_png(path, text, width, height, x_frac, y_frac, size_frac, color
     cf.CFRelease(white)
     cf.CFRelease(black)
     write_png(path, width, height, straight)
+
+
+def _u16(data, off):
+    return struct.unpack(">H", data[off : off + 2])[0]
+
+
+def _i16(data, off):
+    return struct.unpack(">h", data[off : off + 2])[0]
+
+
+def _u32(data, off):
+    return struct.unpack(">I", data[off : off + 4])[0]
+
+
+def _i16s(data, off, count):
+    return list(struct.unpack(">" + "h" * count, data[off : off + 2 * count]))
+
+
+class _TtfFont:
+    def __init__(self, path):
+        with open(path, "rb") as handle:
+            self.data = handle.read()
+        if self.data[:4] == b"ttcf":
+            raise RuntimeError("Font collection non supportata nel fallback.")
+        if self.data[:4] not in (b"\x00\x01\x00\x00", b"true", b"OTTO"):
+            raise RuntimeError("Font non TrueType.")
+        num_tables = _u16(self.data, 4)
+        self.tables = {}
+        for index in range(num_tables):
+            entry = 12 + index * 16
+            tag = self.data[entry : entry + 4]
+            offset = _u32(self.data, entry + 8)
+            length = _u32(self.data, entry + 12)
+            self.tables[tag] = (offset, length)
+        head = self.tables[b"head"][0]
+        self.units = _u16(self.data, head + 18) or 1000
+        self.loca_long = _i16(self.data, head + 50) == 1
+        maxp = self.tables[b"maxp"][0]
+        self.num_glyphs = _u16(self.data, maxp + 4)
+        hhea = self.tables[b"hhea"][0]
+        self.ascent = _i16(self.data, hhea + 4)
+        self.descent = _i16(self.data, hhea + 6)
+        self.num_hmetrics = _u16(self.data, hhea + 34)
+        self.cmap = self._load_cmap()
+        self._glyph_cache = {}
+
+    def _table(self, tag):
+        offset, length = self.tables[tag]
+        return self.data[offset : offset + length]
+
+    def _load_cmap(self):
+        cmap = self._table(b"cmap")
+        count = _u16(cmap, 2)
+        chosen = None
+        for index in range(count):
+            rec = 4 + index * 8
+            plat = _u16(cmap, rec)
+            enc = _u16(cmap, rec + 2)
+            offset = _u32(cmap, rec + 4)
+            fmt = _u16(cmap, offset)
+            score = 0
+            if fmt == 12 and plat in (0, 3):
+                score = 3
+            elif fmt == 4 and plat in (0, 3) and enc in (0, 1, 10):
+                score = 2
+            elif fmt == 4:
+                score = 1
+            if score and (chosen is None or score > chosen[0]):
+                chosen = (score, fmt, offset)
+        mapping = {}
+        if not chosen:
+            return mapping
+        _score, fmt, offset = chosen
+        if fmt == 4:
+            seg_count = _u16(cmap, offset + 6) // 2
+            ends = offset + 14
+            starts = ends + 2 + seg_count * 2
+            deltas = starts + seg_count * 2
+            range_offsets = deltas + seg_count * 2
+            for seg in range(seg_count):
+                end = _u16(cmap, ends + seg * 2)
+                start = _u16(cmap, starts + seg * 2)
+                delta = _i16(cmap, deltas + seg * 2)
+                range_off = _u16(cmap, range_offsets + seg * 2)
+                for cp in range(start, end + 1):
+                    if cp == 0xFFFF:
+                        continue
+                    if range_off == 0:
+                        glyph = (cp + delta) & 0xFFFF
+                    else:
+                        glyph_off = range_offsets + seg * 2 + range_off + (cp - start) * 2
+                        glyph = _u16(cmap, glyph_off)
+                        if glyph:
+                            glyph = (glyph + delta) & 0xFFFF
+                    mapping[cp] = glyph
+        elif fmt == 12:
+            n_groups = _u32(cmap, offset + 12)
+            for group in range(n_groups):
+                rec = offset + 16 + group * 12
+                start = _u32(cmap, rec)
+                end = _u32(cmap, rec + 4)
+                glyph = _u32(cmap, rec + 8)
+                for cp in range(start, end + 1):
+                    mapping[cp] = glyph + (cp - start)
+        return mapping
+
+    def glyph_id(self, char):
+        return self.cmap.get(ord(char), 0)
+
+    def advance(self, glyph):
+        hmtx = self._table(b"hmtx")
+        if glyph < self.num_hmetrics:
+            return _u16(hmtx, glyph * 4)
+        last = (self.num_hmetrics - 1) * 4
+        return _u16(hmtx, last)
+
+    def _loca(self, glyph):
+        loca = self._table(b"loca")
+        if self.loca_long:
+            start = _u32(loca, glyph * 4)
+            end = _u32(loca, glyph * 4 + 4)
+        else:
+            start = _u16(loca, glyph * 2) * 2
+            end = _u16(loca, glyph * 2 + 2) * 2
+        return start, end
+
+    def glyph_contours(self, glyph, depth=0):
+        if glyph in self._glyph_cache:
+            return self._glyph_cache[glyph]
+        if depth > 8 or glyph >= self.num_glyphs:
+            return []
+        start, end = self._loca(glyph)
+        glyf = self._table(b"glyf")
+        if end <= start:
+            self._glyph_cache[glyph] = []
+            return []
+        data = glyf[start:end]
+        contours_n = _i16(data, 0)
+        contours = []
+        if contours_n >= 0:
+            end_pts = [_u16(data, 10 + i * 2) for i in range(contours_n)]
+            instr_len = _u16(data, 10 + contours_n * 2)
+            cursor = 12 + contours_n * 2 + instr_len
+            points_n = (end_pts[-1] + 1) if end_pts else 0
+            flags = []
+            while len(flags) < points_n and cursor < len(data):
+                flag = data[cursor]
+                cursor += 1
+                flags.append(flag)
+                if flag & 8:
+                    repeat = data[cursor]
+                    cursor += 1
+                    flags.extend([flag] * repeat)
+            flags = flags[:points_n]
+            xs = []
+            x = 0
+            for flag in flags:
+                if flag & 2:
+                    dx = data[cursor]
+                    cursor += 1
+                    x += dx if flag & 16 else -dx
+                elif not (flag & 16):
+                    x += _i16(data, cursor)
+                    cursor += 2
+                xs.append(x)
+            ys = []
+            y = 0
+            for flag in flags:
+                if flag & 4:
+                    dy = data[cursor]
+                    cursor += 1
+                    y += dy if flag & 32 else -dy
+                elif not (flag & 32):
+                    y += _i16(data, cursor)
+                    cursor += 2
+                ys.append(y)
+            begin = 0
+            for end_pt in end_pts:
+                pts = []
+                for i in range(begin, end_pt + 1):
+                    pts.append((xs[i], ys[i], bool(flags[i] & 1)))
+                contours.append(pts)
+                begin = end_pt + 1
+        else:
+            cursor = 10
+            while True:
+                flags = _u16(data, cursor)
+                glyph_index = _u16(data, cursor + 2)
+                cursor += 4
+                if flags & 1:
+                    arg1 = _i16(data, cursor)
+                    arg2 = _i16(data, cursor + 2)
+                    cursor += 4
+                else:
+                    arg1 = struct.unpack("b", data[cursor : cursor + 1])[0]
+                    arg2 = struct.unpack("b", data[cursor + 1 : cursor + 2])[0]
+                    cursor += 2
+                dx = arg1 if flags & 2 else 0
+                dy = arg2 if flags & 2 else 0
+                scale_x = scale_y = 1.0
+                scale01 = scale10 = 0.0
+                if flags & 8:
+                    scale_x = scale_y = _i16(data, cursor) / 16384.0
+                    cursor += 2
+                elif flags & 64:
+                    scale_x = _i16(data, cursor) / 16384.0
+                    scale_y = _i16(data, cursor + 2) / 16384.0
+                    cursor += 4
+                elif flags & 128:
+                    scale_x = _i16(data, cursor) / 16384.0
+                    scale01 = _i16(data, cursor + 2) / 16384.0
+                    scale10 = _i16(data, cursor + 4) / 16384.0
+                    scale_y = _i16(data, cursor + 6) / 16384.0
+                    cursor += 8
+                child = self.glyph_contours(glyph_index, depth + 1)
+                for contour in child:
+                    moved = []
+                    for px, py, on in contour:
+                        nx = px * scale_x + py * scale10 + dx
+                        ny = px * scale01 + py * scale_y + dy
+                        moved.append((nx, ny, on))
+                    contours.append(moved)
+                if not (flags & 32):
+                    break
+        self._glyph_cache[glyph] = contours
+        return contours
+
+
+def _flatten_contour(points, scale, origin_x, origin_y):
+    if not points:
+        return []
+    closed = list(points)
+    if closed[0][:2] != closed[-1][:2]:
+        closed.append(closed[0])
+    out = []
+    i = 0
+    n = len(closed)
+    while i < n:
+        x, y, on = closed[i]
+        sx = origin_x + x * scale
+        sy = origin_y - y * scale
+        if on:
+            out.append((sx, sy))
+            i += 1
+            continue
+        prev = out[-1] if out else (origin_x + closed[i - 1][0] * scale, origin_y - closed[i - 1][1] * scale)
+        nxt = closed[(i + 1) % n]
+        if nxt[2]:
+            nx = origin_x + nxt[0] * scale
+            ny = origin_y - nxt[1] * scale
+            i += 1
+        else:
+            nx = origin_x + ((x + nxt[0]) / 2.0) * scale
+            ny = origin_y - ((y + nxt[1]) / 2.0) * scale
+        for step in range(1, 7):
+            t = step / 6.0
+            mt = 1 - t
+            bx = mt * mt * prev[0] + 2 * mt * t * sx + t * t * nx
+            by = mt * mt * prev[1] + 2 * mt * t * sy + t * t * ny
+            out.append((bx, by))
+        if nxt[2]:
+            continue
+        i += 1
+    return out
+
+
+def _fill_contours(buf, width, height, contours, rgba):
+    if not contours:
+        return
+    ys = [p[1] for contour in contours for p in contour]
+    if not ys:
+        return
+    y0 = max(0, int(min(ys)))
+    y1 = min(height - 1, int(max(ys)) + 1)
+    red, green, blue, alpha = rgba
+    for y in range(y0, y1 + 1):
+        scan = y + 0.5
+        xs = []
+        for contour in contours:
+            for i in range(len(contour)):
+                x1, y1p = contour[i]
+                x2, y2p = contour[(i + 1) % len(contour)]
+                if y1p == y2p:
+                    continue
+                if (y1p <= scan < y2p) or (y2p <= scan < y1p):
+                    t = (scan - y1p) / (y2p - y1p)
+                    xs.append(x1 + t * (x2 - x1))
+        xs.sort()
+        for i in range(0, len(xs) - 1, 2):
+            xa = max(0, int(xs[i]))
+            xb = min(width - 1, int(xs[i + 1]) + 1)
+            for x in range(xa, xb + 1):
+                index = (y * width + x) * 4
+                buf[index] = red
+                buf[index + 1] = green
+                buf[index + 2] = blue
+                buf[index + 3] = alpha
+
+
+def render_title_png_ttf(path, text, width, height, x_frac, y_frac, size_frac, color="#ffffff"):
+    font_path = find_font()
+    if not font_path or not font_path.lower().endswith(".ttf"):
+        return False
+    font = _TtfFont(font_path)
+    font_px = max(12, int(round(size_frac * height)))
+    scale = font_px / float(font.units)
+    x = int(round(x_frac * width))
+    y_top = int(round(y_frac * height))
+    shadow_px = max(2, int(round(font_px * 0.06)))
+    baseline = y_top + int(round(font.ascent * scale))
+    ink = clean_hex_color(color, "ffffff")
+    white = (int(ink[0:2], 16), int(ink[2:4], 16), int(ink[4:6], 16), 255)
+    black = (0, 0, 0, 200)
+    buf = bytearray(width * height * 4)
+
+    def paint(dx, dy, rgba):
+        cursor = x + dx
+        for char in text:
+            glyph = font.glyph_id(char)
+            contours = []
+            for contour in font.glyph_contours(glyph):
+                flat = _flatten_contour(contour, scale, cursor, baseline + dy)
+                if flat:
+                    contours.append(flat)
+            _fill_contours(buf, width, height, contours, rgba)
+            cursor += font.advance(glyph) * scale
+
+    paint(shadow_px, shadow_px, black)
+    paint(0, 0, white)
+    write_png(path, width, height, buf)
+    return True
+
+
+def render_title_png_gdi(path, text, width, height, x_frac, y_frac, size_frac, color="#ffffff"):
+    if sys.platform != "win32":
+        return False
+    gdi32 = ctypes.WinDLL("gdi32")
+    user32 = ctypes.WinDLL("user32")
+    font_px = max(12, int(round(size_frac * height)))
+    x = int(round(x_frac * width))
+    y_top = int(round(y_frac * height))
+    shadow_px = max(2, int(round(font_px * 0.06)))
+    hdc = user32.GetDC(None)
+    mem = gdi32.CreateCompatibleDC(hdc)
+    bmi = ctypes.create_string_buffer(40 + width * height * 4)
+    # BITMAPINFOHEADER
+    struct.pack_into("<IiiHHIIiiII", bmi, 0, 40, width, -height, 1, 32, 0, 0, 0, 0, 0, 0)
+    bits = ctypes.c_void_p()
+    dib = gdi32.CreateDIBSection(mem, bmi, 0, ctypes.byref(bits), None, 0)
+    if not dib or not bits:
+        user32.ReleaseDC(None, hdc)
+        return False
+    gdi32.SelectObject(mem, dib)
+    gdi32.PatBlt(mem, 0, 0, width, height, 0x00000042)
+    lf_height = -font_px
+    hfont = gdi32.CreateFontW(lf_height, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 0, 0, "Segoe UI")
+    if not hfont:
+        hfont = gdi32.CreateFontW(lf_height, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 0, 0, "Arial")
+    gdi32.SelectObject(mem, hfont)
+    gdi32.SetBkMode(mem, 1)
+    gdi32.SetTextColor(mem, 0x00000000)
+    gdi32.TextOutW(mem, x + shadow_px, y_top + shadow_px, text, len(text))
+    ink = clean_hex_color(color, "ffffff")
+    colorref = int(ink[4:6] + ink[2:4] + ink[0:2], 16)
+    gdi32.SetTextColor(mem, colorref)
+    gdi32.TextOutW(mem, x, y_top, text, len(text))
+    raw = ctypes.string_at(bits, width * height * 4)
+    buf = bytearray(width * height * 4)
+    for i in range(0, len(raw), 4):
+        blue, green, red, _alpha = raw[i : i + 4]
+        if red or green or blue:
+            buf[i] = red
+            buf[i + 1] = green
+            buf[i + 2] = blue
+            buf[i + 3] = 255
+    gdi32.DeleteObject(hfont)
+    gdi32.DeleteObject(dib)
+    gdi32.DeleteDC(mem)
+    user32.ReleaseDC(None, hdc)
+    write_png(path, width, height, buf)
+    return True
+
+
+# 5x7 glyphs for a last-resort title if no usable outline font is found.
+_BITMAP_FONT = {
+    " ": ["00000"] * 7,
+    "-": ["00000", "00000", "00000", "11111", "00000", "00000", "00000"],
+    ".": ["00000", "00000", "00000", "00000", "00000", "01100", "01100"],
+    "0": ["01110", "10001", "10011", "10101", "11001", "10001", "01110"],
+    "1": ["00100", "01100", "00100", "00100", "00100", "00100", "01110"],
+    "2": ["01110", "10001", "00001", "00010", "00100", "01000", "11111"],
+    "3": ["11110", "00001", "00001", "01110", "00001", "00001", "11110"],
+    "4": ["00010", "00110", "01010", "10010", "11111", "00010", "00010"],
+    "5": ["11111", "10000", "11110", "00001", "00001", "10001", "01110"],
+    "6": ["01110", "10000", "10000", "11110", "10001", "10001", "01110"],
+    "7": ["11111", "00001", "00010", "00100", "01000", "01000", "01000"],
+    "8": ["01110", "10001", "10001", "01110", "10001", "10001", "01110"],
+    "9": ["01110", "10001", "10001", "01111", "00001", "00001", "01110"],
+    "A": ["01110", "10001", "10001", "11111", "10001", "10001", "10001"],
+    "B": ["11110", "10001", "10001", "11110", "10001", "10001", "11110"],
+    "C": ["01110", "10001", "10000", "10000", "10000", "10001", "01110"],
+    "D": ["11110", "10001", "10001", "10001", "10001", "10001", "11110"],
+    "E": ["11111", "10000", "10000", "11110", "10000", "10000", "11111"],
+    "F": ["11111", "10000", "10000", "11110", "10000", "10000", "10000"],
+    "G": ["01110", "10001", "10000", "10111", "10001", "10001", "01110"],
+    "H": ["10001", "10001", "10001", "11111", "10001", "10001", "10001"],
+    "I": ["01110", "00100", "00100", "00100", "00100", "00100", "01110"],
+    "J": ["00111", "00010", "00010", "00010", "00010", "10010", "01100"],
+    "K": ["10001", "10010", "10100", "11000", "10100", "10010", "10001"],
+    "L": ["10000", "10000", "10000", "10000", "10000", "10000", "11111"],
+    "M": ["10001", "11011", "10101", "10101", "10001", "10001", "10001"],
+    "N": ["10001", "11001", "10101", "10011", "10001", "10001", "10001"],
+    "O": ["01110", "10001", "10001", "10001", "10001", "10001", "01110"],
+    "P": ["11110", "10001", "10001", "11110", "10000", "10000", "10000"],
+    "Q": ["01110", "10001", "10001", "10001", "10101", "10010", "01101"],
+    "R": ["11110", "10001", "10001", "11110", "10100", "10010", "10001"],
+    "S": ["01111", "10000", "10000", "01110", "00001", "00001", "11110"],
+    "T": ["11111", "00100", "00100", "00100", "00100", "00100", "00100"],
+    "U": ["10001", "10001", "10001", "10001", "10001", "10001", "01110"],
+    "V": ["10001", "10001", "10001", "10001", "10001", "01010", "00100"],
+    "W": ["10001", "10001", "10001", "10101", "10101", "10101", "01010"],
+    "X": ["10001", "10001", "01010", "00100", "01010", "10001", "10001"],
+    "Y": ["10001", "10001", "01010", "00100", "00100", "00100", "00100"],
+    "Z": ["11111", "00001", "00010", "00100", "01000", "10000", "11111"],
+}
+
+
+def render_title_png_bitmap(path, text, width, height, x_frac, y_frac, size_frac, color="#ffffff"):
+    font_px = max(12, int(round(size_frac * height)))
+    scale = max(1, font_px // 7)
+    x = int(round(x_frac * width))
+    y = int(round(y_frac * height))
+    shadow = max(1, scale // 2)
+    ink = clean_hex_color(color, "ffffff")
+    white = (int(ink[0:2], 16), int(ink[2:4], 16), int(ink[4:6], 16), 255)
+    buf = bytearray(width * height * 4)
+
+    def stamp(px, py, rgba):
+        red, green, blue, alpha = rgba
+        cursor = px
+        for char in text.upper():
+            glyph = _BITMAP_FONT.get(char) or _BITMAP_FONT.get("?") or ["11111", "10001", "00010", "00100", "00100", "00000", "00100"]
+            for row, bits in enumerate(glyph):
+                for col, bit in enumerate(bits):
+                    if bit != "1":
+                        continue
+                    for oy in range(scale):
+                        for ox in range(scale):
+                            xx = cursor + col * scale + ox
+                            yy = py + row * scale + oy
+                            if 0 <= xx < width and 0 <= yy < height:
+                                index = (yy * width + xx) * 4
+                                buf[index] = red
+                                buf[index + 1] = green
+                                buf[index + 2] = blue
+                                buf[index + 3] = alpha
+            cursor += 6 * scale
+
+    stamp(x + shadow, y + shadow, (0, 0, 0, 200))
+    stamp(x, y, white)
+    write_png(path, width, height, buf)
+
+
+def render_title_png(path, text, width, height, x_frac, y_frac, size_frac, color="#ffffff"):
+    """Disegna il titolo. Su Mac usa CoreText; altrove un font di sistema o il fallback."""
+    if sys.platform == "darwin":
+        try:
+            render_title_png_coretext(path, text, width, height, x_frac, y_frac, size_frac, color)
+            return
+        except Exception:
+            pass
+    try:
+        if render_title_png_ttf(path, text, width, height, x_frac, y_frac, size_frac, color):
+            return
+    except Exception:
+        pass
+    try:
+        if render_title_png_gdi(path, text, width, height, x_frac, y_frac, size_frac, color):
+            return
+    except Exception:
+        pass
+    render_title_png_bitmap(path, text, width, height, x_frac, y_frac, size_frac, color)
 
 
 def field_item(form, name):
@@ -2483,11 +3428,12 @@ def run_export(job_id, video_paths, logo_path, music_path, settings, workdir):
             any_audio = any_audio or game_audio or bool(settings.get("musicClips"))
             window_end = window_cursor + (out_dur or 0)
             for variant, width, height in variants:
+                tag = format_file_tag(variant)
                 if clip_len is None:
                     stem = settings["outputName"][:-4] if settings["outputName"].lower().endswith(".mp4") else settings["outputName"]
-                    name = "{0}-{1}.mp4".format(stem, variant)
+                    name = "{0}-{1}.mp4".format(stem, tag)
                 else:
-                    name = clip_output_name(settings["outputName"], index, total, variant)
+                    name = clip_output_name(settings["outputName"], index, total, tag)
                 if settings.get("container") == "webm" and name.endswith(".mp4"):
                     name = name[:-4] + ".webm"
                 dest = EXPORTS / name
@@ -2748,8 +3694,6 @@ SILENCE_NONE = "Non ho trovato tratti muti da togliere. La timeline è rimasta c
 
 
 def silence_ffmpeg():
-    if os.path.isfile(HOMEBREW_FFMPEG) and os.access(HOMEBREW_FFMPEG, os.X_OK):
-        return HOMEBREW_FFMPEG
     return find_ffmpeg()
 
 
@@ -3460,6 +4404,8 @@ def sequence_audio(ffmpeg, paths, clips, dest):
 
 
 def transcribe_sequence(paths, clips, workdir):
+    if sys.platform != "darwin":
+        return transcribe_sequence_whisper(paths, clips, workdir)
     ffmpeg = find_ffmpeg()
     wav = os.path.join(workdir, "speech.wav")
     try:
@@ -3502,11 +4448,11 @@ def transcribe_sequence(paths, clips, workdir):
 
 
 WHISPER_HINT = (
-    "Whisper locale non trovato. Nel Terminale: brew install whisper-cpp\n"
-    "Poi scarica un modello, ad esempio:\n"
-    "curl -L -o ~/ggml-base.bin "
-    "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin\n"
-    "Imposta WHISPER_MODEL sul percorso del file .bin."
+    "Whisper locale non trovato. I sottotitoli automatici su Windows e Linux usano solo Whisper locale.\n"
+    "Mac: brew install whisper-cpp\n"
+    "Windows: installa whisper.cpp e metti whisper-cli nel PATH.\n"
+    "Linux: installa whisper.cpp e metti whisper-cli nel PATH.\n"
+    "Poi scarica un modello, ad esempio ggml-base.bin, e imposta WHISPER_MODEL sul file .bin."
 )
 
 
@@ -3523,6 +4469,10 @@ def find_whisper_cli():
         "/opt/homebrew/bin/whisper",
         "/usr/local/bin/whisper-cli",
         "/usr/local/bin/whisper-cpp",
+        "/usr/bin/whisper-cli",
+        str(Path.home() / ".local" / "bin" / "whisper-cli"),
+        str(Path.home() / "whisper.cpp" / "whisper-cli"),
+        os.path.expandvars(r"%LOCALAPPDATA%\whisper\whisper-cli.exe"),
     )
     seen = set()
     for name in names:
@@ -3739,6 +4689,8 @@ BULK_PUBLISH_STATE = {
 
 
 def bulk_osascript(script, timeout=25):
+    if sys.platform != "darwin":
+        return ""
     try:
         result = subprocess.run(
             ["osascript", "-e", script],
@@ -3853,6 +4805,9 @@ def bulk_channel_confirmed_from_tabs(channel, tabs):
 
 
 def bulk_open_chrome_url(url):
+    if sys.platform != "darwin":
+        open_external_url(url)
+        return
     safe = str(url).replace('"', "")
     bulk_osascript(
         f'''
@@ -3886,6 +4841,8 @@ def bulk_chrome_active():
 
 
 def inspect_channel_login(channel, probe=False):
+    if not bulk_automation_supported():
+        return "unknown"
     tabs = bulk_browser_tabs()
     if bulk_channel_confirmed_from_tabs(channel, tabs):
         return "confirmed"
@@ -4263,6 +5220,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/export-clips":
             self.send_json(200, {"files": list_export_clips(), "folder": str(EXPORTS.resolve())})
             return
+        if path == "/api/clip-summary":
+            self.send_json(200, ready_clip_summary())
+            return
         if path == "/api/bulk-publish":
             self.send_json(200, bulk_get_state())
             return
@@ -4270,21 +5230,37 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 ffmpeg = find_ffmpeg()
             except RuntimeError as exc:
-                self.send_json(200, {"error": str(exc), "logo": False, "music": False})
+                self.send_json(
+                    200,
+                    {
+                        "error": str(exc),
+                        "ffmpegHint": FFMPEG_MISSING,
+                        "logo": False,
+                        "music": False,
+                        "platform": sys.platform,
+                        "clipSummary": ready_clip_summary(),
+                    },
+                )
                 return
+            music_path = default_music_path()
             self.send_json(
                 200,
                 {
                     "logo": os.path.isfile(default_logo_path()),
                     "logoName": os.path.basename(default_logo_path()),
-                    "music": os.path.isfile(DEFAULT_MUSIC),
-                    "musicName": os.path.basename(DEFAULT_MUSIC),
+                    "music": bool(music_path) and os.path.isfile(music_path),
+                    "musicName": os.path.basename(music_path) if music_path else "",
+                    "musicPath": music_path,
                     "musicBin": music_bin_entries(),
                     "ffmpeg": ffmpeg,
+                    "ffmpegHint": FFMPEG_MISSING,
+                    "platform": sys.platform,
+                    "speech": sys.platform == "darwin",
                     "drawtext": ffmpeg_has_filter("drawtext"),
                     "ytdlp": bool(find_ytdlp()),
                     "whisper": whisper_available(),
                     "whisperHint": WHISPER_HINT.split("\n")[0],
+                    "clipSummary": ready_clip_summary(),
                 },
             )
             return
@@ -4292,7 +5268,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_known(default_logo_path(), "image/png")
             return
         if path == "/default-music":
-            self.send_known(DEFAULT_MUSIC, "audio/mpeg")
+            self.send_known(default_music_path(), "audio/mpeg")
             return
         if path.startswith("/media/"):
             import_id = path[len("/media/") :]
@@ -4396,6 +5372,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/export":
             self.export()
+            return
+        if path == "/api/export-check":
+            self.export_check()
             return
         if path == "/api/transcribe":
             self.transcribe()
@@ -4765,13 +5744,13 @@ class Handler(BaseHTTPRequestHandler):
         target = Path(str(body.get("path") or "")).resolve()
         exports = EXPORTS.resolve()
         if target == exports and target.is_dir():
-            subprocess.run(["open", str(target)], check=False)
+            open_local_path(target, reveal=False)
             self.send_json(200, {"ok": True})
             return
         if target.parent != exports or not target.is_file():
             self.send_json(400, {"error": "File non valido."})
             return
-        subprocess.run(["open", "-R", str(target)], check=False)
+        open_local_path(target, reveal=True)
         self.send_json(200, {"ok": True})
 
     CHANNEL_ACCESS_URLS = {
@@ -4799,7 +5778,7 @@ class Handler(BaseHTTPRequestHandler):
         url = self.CHANNEL_ACCESS_URLS.get(channel)
         if not url:
             return False
-        subprocess.run(["open", url], check=False)
+        open_external_url(url)
         return True
 
     def channel_access(self):
@@ -4846,6 +5825,47 @@ class Handler(BaseHTTPRequestHandler):
             if name:
                 files.append(name[:240])
         schedule = date_str + "T" + time_str
+        if not bulk_automation_supported():
+            for channel in channels:
+                self.open_channel_login(channel)
+                probe = {
+                    "youtube": "https://studio.youtube.com/",
+                    "tiktok": "https://www.tiktok.com/tiktokstudio/upload",
+                    "instagram": "https://www.instagram.com/create/select/",
+                    "facebook": "https://www.facebook.com/reels/create",
+                }.get(channel)
+                if probe:
+                    open_external_url(probe)
+            labels = [self.CHANNEL_LABELS.get(channel, channel) for channel in channels]
+            self.send_json(
+                200,
+                {
+                    "ok": False,
+                    "started": False,
+                    "needsAccess": True,
+                    "loginConfirmed": False,
+                    "channels": channels,
+                    "needsAccessChannels": channels,
+                    "date": date_str,
+                    "time": time_str,
+                    "schedule": schedule,
+                    "fileCount": len(files),
+                    "uploaded": 0,
+                    "posted": 0,
+                    "message": (
+                        "Su questo sistema ViceCut apre le pagine ufficiali di "
+                        + ", ".join(labels)
+                        + " nel browser. Accedi tu, poi carica e programma i video a mano. "
+                        + "ViceCut non salva password né cookie e non controlla il browser senza gli strumenti del Mac. "
+                        + "Programmazione richiesta: "
+                        + date_str
+                        + " ore "
+                        + time_str
+                        + ". Nessun video è stato caricato."
+                    ),
+                },
+            )
+            return
         needs_access = [
             channel
             for channel in channels
@@ -4987,6 +6007,18 @@ class Handler(BaseHTTPRequestHandler):
                 music_path = None
             if not logo_path:
                 logo_path = None
+            missing = export_needed_files(
+                settings,
+                paths,
+                logo_path,
+                music_path,
+                logo_upload=bool(logo_upload),
+                music_upload=bool(music_upload),
+            )
+            if missing:
+                shutil.rmtree(workdir, ignore_errors=True)
+                self.send_json(400, {"error": missing_files_message(missing), "missing": missing})
+                return
         except ValueError as exc:
             shutil.rmtree(workdir, ignore_errors=True)
             self.send_json(400, {"error": str(exc)})
@@ -5097,6 +6129,80 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
         self.send_json(200, {"captions": cues})
+
+    def export_check(self):
+        ctype, _ = cgi.parse_header(self.headers.get("Content-Type", ""))
+        settings = {}
+        paths = []
+        logo_path = None
+        music_path = None
+        logo_upload = False
+        music_upload = False
+        workdir = None
+        try:
+            if ctype == "multipart/form-data":
+                form = self.read_form()
+                if form is None:
+                    return
+                settings_field = field_item(form, "settings")
+                if settings_field is None:
+                    self.send_json(400, {"error": "Impostazioni mancanti."})
+                    return
+                settings = clean_settings(json.loads(settings_field.value))
+                workdir = TMP / ("check-" + uuid.uuid4().hex[:12])
+                workdir.mkdir(parents=True, exist_ok=True)
+                paths = self.sources_from_form(form, settings, str(workdir))
+                logo_saved = save_upload(field_item(form, "logo"), str(workdir), "logo")
+                music_saved = save_upload(field_item(form, "music"), str(workdir), "music")
+                logo_upload = bool(logo_saved)
+                music_upload = bool(music_saved)
+                logo_path = logo_saved
+                if not logo_path and settings.get("useDefaultLogo"):
+                    logo_path = default_logo_path()
+                music_path = resolve_music_for_settings(settings, music_saved)
+            else:
+                length = int(self.headers.get("Content-Length") or 0)
+                raw = self.rfile.read(length) if length else b"{}"
+                body = json.loads(raw.decode("utf-8") or "{}")
+                if not isinstance(body, dict):
+                    raise ValueError("Richiesta non valida.")
+                settings = clean_settings(body)
+                import_id = settings.get("importId") or body.get("importId") or ""
+                video = resolve_import(import_id) if import_id else None
+                paths = [video] if video else []
+                if body.get("videoMissing"):
+                    paths = []
+                if settings.get("useDefaultLogo"):
+                    logo_path = default_logo_path()
+                if body.get("logoMissing"):
+                    settings["useDefaultLogo"] = True
+                    logo_path = str(TMP / "vicecut-missing-logo-check.png")
+                music_path = resolve_music_for_settings(settings, None)
+                if body.get("musicMissing"):
+                    settings["useDefaultMusic"] = True
+                    music_path = str(TMP / "vicecut-missing-music-check.mp3")
+        except (json.JSONDecodeError, ValueError, TypeError) as exc:
+            self.send_json(400, {"error": str(exc) or "Richiesta non valida."})
+            return
+        finally:
+            if workdir:
+                shutil.rmtree(workdir, ignore_errors=True)
+        missing = export_needed_files(
+            settings,
+            paths,
+            logo_path,
+            music_path,
+            logo_upload=logo_upload,
+            music_upload=music_upload,
+        )
+        self.send_json(
+            200,
+            {
+                "ok": not missing,
+                "missing": missing,
+                "error": missing_files_message(missing),
+            },
+        )
 
     def export_xml(self):
         form = self.read_form()

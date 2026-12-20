@@ -697,7 +697,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     func launchServer() throws -> URL {
         note("avvio")
         guard let python = findPython() else {
-            throw LaunchError(message: "Python 3 non è installato. Su macOS serve python3.")
+            throw LaunchError(message: "Python 3 non è installato. Mac: xcode-select --install oppure brew install python. Windows: python.org e py -3. Linux: sudo apt install python3.")
         }
         note("python " + python)
         let runtime = try prepareRuntime()
@@ -709,8 +709,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         process.currentDirectoryURL = URL(fileURLWithPath: runtime)
         var env = ProcessInfo.processInfo.environment
         var parts = (env["PATH"] ?? "").split(separator: ":").map(String.init).filter { !$0.isEmpty }
-        for extra in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"] where !parts.contains(extra) {
-            parts.append(extra)
+        for extra in bundledToolDirs(runtime: runtime) + ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"] where !parts.contains(extra) {
+            parts.insert(extra, at: 0)
         }
         env["PATH"] = parts.joined(separator: ":")
         process.environment = env
@@ -852,6 +852,25 @@ func prepareRuntime() throws -> String {
         resources.appendingPathComponent("index.html"),
         runtime.appendingPathComponent("index.html")
     )
+    let fontsSource = resources.appendingPathComponent("fonts", isDirectory: true)
+    if FileManager.default.fileExists(atPath: fontsSource.path) {
+        let fontsDest = runtime.appendingPathComponent("fonts", isDirectory: true)
+        try FileManager.default.createDirectory(at: fontsDest, withIntermediateDirectories: true)
+        if let items = try? FileManager.default.contentsOfDirectory(at: fontsSource, includingPropertiesForKeys: nil) {
+            for item in items {
+                try copyNewer(
+                    item,
+                    fontsDest.appendingPathComponent(item.lastPathComponent),
+                    required: false
+                )
+            }
+        }
+    }
+    let vendorSource = resources.appendingPathComponent("vendor", isDirectory: true)
+    if FileManager.default.fileExists(atPath: vendorSource.path) {
+        let vendorDest = runtime.appendingPathComponent("vendor", isDirectory: true)
+        try copyVendorTree(vendorSource, vendorDest)
+    }
     let helpers = runtime.appendingPathComponent("helpers", isDirectory: true)
     try FileManager.default.createDirectory(at: helpers, withIntermediateDirectories: true)
     try copyNewer(
@@ -933,8 +952,82 @@ func note(_ message: String) {
     }
 }
 
+func bundledPythonCandidates() -> [String] {
+    var roots: [String] = []
+    if let resources = Bundle.main.resourceURL?.path {
+        roots.append(resources)
+    }
+    if let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
+        roots.append(support.appendingPathComponent("ViceCut/runtime").path)
+    }
+    let machine = utsMachine()
+    let keys = machine == "arm64" || machine == "aarch64"
+        ? ["macos-arm64", "macos-x64"]
+        : ["macos-x64", "macos-arm64"]
+    var out: [String] = []
+    for root in roots {
+        out.append((root as NSString).appendingPathComponent("vendor/python/bin/python3"))
+        for key in keys {
+            out.append((root as NSString).appendingPathComponent("vendor/python/\(key)/python/bin/python3"))
+        }
+    }
+    return out
+}
+
+func bundledToolDirs(runtime: String) -> [String] {
+    let machine = utsMachine()
+    let keys = machine == "arm64" || machine == "aarch64"
+        ? ["macos-arm64", "macos-x64"]
+        : ["macos-x64", "macos-arm64"]
+    var dirs = [
+        (runtime as NSString).appendingPathComponent("vendor/ffmpeg"),
+    ]
+    for key in keys {
+        dirs.append((runtime as NSString).appendingPathComponent("vendor/ffmpeg/\(key)"))
+    }
+    if let resources = Bundle.main.resourceURL?.path {
+        dirs.append((resources as NSString).appendingPathComponent("vendor/ffmpeg"))
+        for key in keys {
+            dirs.append((resources as NSString).appendingPathComponent("vendor/ffmpeg/\(key)"))
+        }
+    }
+    return dirs.filter { FileManager.default.fileExists(atPath: $0) }
+}
+
+func utsMachine() -> String {
+    var info = utsname()
+    uname(&info)
+    return withUnsafePointer(to: &info.machine) {
+        $0.withMemoryRebound(to: CChar.self, capacity: 1) {
+            String(cString: $0)
+        }
+    }
+}
+
+func copyVendorTree(_ source: URL, _ dest: URL) throws {
+    let fm = FileManager.default
+    try fm.createDirectory(at: dest, withIntermediateDirectories: true)
+    guard let enumerator = fm.enumerator(at: source, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]) else {
+        return
+    }
+    for case let item as URL in enumerator {
+        let relative = item.path.replacingOccurrences(of: source.path + "/", with: "")
+        let target = dest.appendingPathComponent(relative)
+        var isDir: ObjCBool = false
+        if fm.fileExists(atPath: item.path, isDirectory: &isDir), isDir.boolValue {
+            try fm.createDirectory(at: target, withIntermediateDirectories: true)
+            continue
+        }
+        try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try copyNewer(item, target, required: false)
+        if fm.isExecutableFile(atPath: item.path) {
+            try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: target.path)
+        }
+    }
+}
+
 func findPython() -> String? {
-    var candidates: [String] = []
+    var candidates = bundledPythonCandidates()
     let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
     for dir in path.split(separator: ":") where !dir.isEmpty {
         candidates.append((dir as NSString).appendingPathComponent("python3"))

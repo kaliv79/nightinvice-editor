@@ -45,6 +45,28 @@ cp "$ROOT/macos/Info.plist" "$APP/Contents/Info.plist"
 mkdir -p "$APP/Contents/Resources/it.lproj"
 cp "$ROOT/macos/it.lproj/InfoPlist.strings" "$APP/Contents/Resources/it.lproj/InfoPlist.strings"
 cp "$ROOT/server.py" "$ROOT/index.html" "$ROOT/icon.png" "$ROOT/README.md" "$APP/Contents/Resources/"
+if [[ -d "$ROOT/fonts" ]]; then
+  mkdir -p "$APP/Contents/Resources/fonts"
+  cp -R "$ROOT/fonts/." "$APP/Contents/Resources/fonts/"
+fi
+if [[ ! -x "$ROOT/vendor/python/macos-arm64/python/bin/python3" || ! -x "$ROOT/vendor/ffmpeg/macos-arm64/ffmpeg" ]]; then
+  "$ROOT/scripts/fetch-vendor.sh"
+fi
+HOST_KEY="macos-arm64"
+if [[ "$(uname -m)" != "arm64" ]]; then
+  HOST_KEY="macos-x64"
+fi
+if [[ ! -x "$ROOT/vendor/python/$HOST_KEY/python/bin/python3" || ! -x "$ROOT/vendor/ffmpeg/$HOST_KEY/ffmpeg" ]]; then
+  echo "Manca Python o ffmpeg incluso per $HOST_KEY." >&2
+  exit 1
+fi
+mkdir -p "$APP/Contents/Resources/vendor/python" "$APP/Contents/Resources/vendor/ffmpeg"
+cp -R "$ROOT/vendor/python/$HOST_KEY" "$APP/Contents/Resources/vendor/python/"
+cp -R "$ROOT/vendor/ffmpeg/$HOST_KEY" "$APP/Contents/Resources/vendor/ffmpeg/"
+if [[ -d "$ROOT/vendor/licenses" ]]; then
+  mkdir -p "$APP/Contents/Resources/vendor/licenses"
+  cp -R "$ROOT/vendor/licenses/." "$APP/Contents/Resources/vendor/licenses/"
+fi
 cp "$ROOT/icon.icns" "$APP/Contents/Resources/icon.icns"
 mkdir -p "$APP/Contents/Resources/helpers" "$APP/Contents/Resources/exports" "$APP/Contents/Resources/tmp" "$APP/Contents/Resources/imports"
 if [[ ! -x "$ROOT/helpers/ViceTranscribe.app/Contents/MacOS/transcribe" ]]; then

@@ -11,7 +11,32 @@ Editor locale per un video di gameplay: logo, musica, ritaglio, titolo, formati 
 
 Per chiudere, chiudi la finestra: ViceCut esce e il server locale si ferma.
 
-I sorgenti restano in `/Users/quaregna/Projects/nightinvice-editor`. Da lì si può ancora fare doppio clic su `start.command`.
+I sorgenti restano nella cartella del progetto. Da lì si può ancora fare doppio clic su `start.command`.
+
+## Avvio nel browser su Linux e Windows
+
+Su Linux e Windows ViceCut parte dal browser: server Python e `index.html`, senza la finestra nativa del Mac.
+
+I pacchetti di ViceCut includono Python 3.12 e ffmpeg. `start.sh` e `windows\start.bat` usano prima quelle copie. Se mancano, e manca anche Python di sistema, dicono il comando per Mac, Windows e Linux. Se manca ffmpeg, l'app lo dice con: Mac `brew install ffmpeg`, Windows `winget install ffmpeg`, Linux `sudo apt install ffmpeg`. Le licenze delle copie incluse sono in `vendor/licenses` nel pacchetto: Python (PSF) e ffmpeg (GPL-3.0, con libx264). I sorgenti GPL di ffmpeg non stanno nel repository git. Il titolo usa un font già installato; se manca, ViceCut usa `fonts/LiberationSans-Regular.ttf` (SIL Open Font License 1.1, testo in `fonts/LICENSE-LiberationSans.txt`).
+
+I sottotitoli automatici sul Mac restano il riconoscimento vocale di sistema. Su Windows e Linux si usa solo Whisper locale. Se Whisper manca, ViceCut lo dice e il resto dell'app continua. Prima dell'export, ViceCut controlla video, musica e logo e indica quale file manca, solo se quell'export lo richiede. Il riepilogo delle clip pronte conta Long YouTube, Short YouTube, Long Facebook, Short Facebook, Instagram e TikTok dalle cartelle reali.
+
+Linux, dal pacchetto `ViceCut-linux.zip` oppure dalla cartella del progetto:
+
+```
+chmod +x start.sh
+./start.sh
+```
+
+Oppure: `python3 server.py`
+
+Poi apri `http://127.0.0.1:8765` se il browser non parte da solo.
+
+Windows: doppio clic su `windows\start.bat`, oppure dalla cartella `dist\ViceCut-win` su `start.bat`. In alternativa: `py -3 server.py`.
+
+La musica predefinita si cerca in `mp3/` del progetto, poi in `~/mp3`, `~/Desktop/mp3` e `~/Music`. Non serve un percorso fisso di un solo computer.
+
+«Apri la cartella» usa il file manager del sistema. Il login dei canali si fa nel browser, senza salvare password. Su Windows e Linux la programmazione automatica nel browser resta un passaggio tuo: ViceCut apre le pagine ufficiali e non carica i video da solo.
 
 L'app già costruita è `dist/ViceCut.app`. Il disco è `dist/ViceCut.dmg` (la build lo copia anche sulla Scrivania, se può). Dentro l'app ci sono l'editor, il server e il riconoscimento vocale per i sottotitoli. Per rifarla: `./build-mac.sh`. Su questo Mac il binario è Apple silicon (arm64): gli strumenti da riga di comando non collegano anche la versione Intel.
 
@@ -36,7 +61,7 @@ Su questo Mac, per compilare l'iPhone serve Xcode installato (non bastano gli st
 - Importare un SRT (i tempi sono quelli del contatore) e correggere la battuta selezionata. I sottotitoli automatici restano in italiano, sul Mac.
 - Trascinare il logo e il titolo sull'anteprima. Se c'è, viene proposto `Logo angolo NightInVice.png` sulla Scrivania. La musica proposta, se c'è, è `Flour on the Handle.mp3`. I volumi di gioco e musica restano il mix relativo. «Volume YouTube (−14 LUFS)», acceso di base, porta il file esportato vicino a −14 LUFS con picco vero intorno a −1,5 dBTP. «Abbassa la musica sul gioco», acceso di base, abbassa la musica quando c'è anche l'audio del gioco. Se la normalizzazione non riesce, l'export finisce comunque e lo dice. I meter a destra dell'anteprima si muovono durante il play. Si può togliere l'audio dall'export e, se la velocità non è 1×, decidere se tenere l'intonazione.
 - Guardare l'anteprima in YouTube, Verticale, Quadrato o 4:3, e zoomare con + e −. Ritaglio riempie il riquadro; Sfocato lascia il video intero su uno sfondo mosso; Colore lo lascia su un colore pieno. Il formato dell'anteprima non cambia l'export, salvo che si scelga «Solo questa inquadratura».
-- Esportare con ffmpeg. Di base la sequenza esce in tre file: orizzontale 1920×1080, verticale 1080×1920 e quadrato 1080×1080. «Solo questa inquadratura» scrive il formato in anteprima, oppure la larghezza e l'altezza indicate (0 e 0 = il formato). Qualità bassa, media, alta o massima. Contenitore MP4 oppure WebM, se ffmpeg ha VP9. Con «Clip da 30 secondi» o «Clip da 60 secondi» la sequenza montata viene spezzata, senza un tetto sul numero di clip. I nomi sono `Nome-clip-01-youtube.mp4` e lo stesso per verticale e quadrato. La musica riparte dall'inizio su ogni clip. Il logo c'è solo se lo scegli. I segni escono in un file di testo accanto al video.
+- Esportare con ffmpeg. Di base la sequenza esce in tre file: orizzontale 1920×1080, verticale 1080×1920 e quadrato 1080×1080. «Solo questa inquadratura» scrive il formato in anteprima, oppure la larghezza e l'altezza indicate (0 e 0 = il formato). Qualità bassa, media, alta o massima. Contenitore MP4 oppure WebM, se ffmpeg ha VP9. Con «Clip da 30 secondi» o «Clip da 60 secondi» la sequenza montata viene spezzata, senza un tetto sul numero di clip. I nomi nuovi includono il formato, per esempio `Nome-clip-01-long-youtube.mp4`, `Nome-clip-01-short-youtube.mp4`, `Nome-clip-01-long-facebook.mp4`, `Nome-clip-01-tiktok.mp4`. I file già esportati restano con il nome precedente. La musica riparte dall'inizio su ogni clip. Il logo c'è solo se lo scegli. I segni escono in un file di testo accanto al video.
 - Velocità, specchio, dissolvenze, colore (Nessuno, Bianco e nero, Caldo, Freddo) ed effetti, tutti spenti all'inizio: Vignetta, Nitidezza, Grana, Cinema, Glitch lieve, Lampo iniziale, Stabilizza, Sfocatura.
 - Sottotitoli automatici dall'audio del montaggio, visibili in anteprima e incisi nell'MP4. Esce anche un file `.srt`.
 - Multicam: aggiungi altri angoli e taglia con i tasti 1–9.
@@ -57,4 +82,4 @@ Gli MP4 finiscono in `exports/`. «Apri la cartella» mostra quella cartella nel
 
 ## Titolo e ffmpeg
 
-Il titolo usa il filtro `drawtext` quando ffmpeg lo include. La build Homebrew su questo Mac non ha `drawtext` (manca libfreetype): il testo viene disegnato in Arial, bianco con ombra scura, e sovrapposto da ffmpeg. Il risultato nel MP4 è lo stesso: il titolo è inciso nel video.
+Il titolo usa il filtro `drawtext` quando ffmpeg lo include. Se `drawtext` manca, il testo viene disegnato in bianco con ombra scura e sovrapposto da ffmpeg. Su Mac il disegno usa i font di sistema. Su Windows e Linux si cerca un font nelle cartelle del sistema, poi il fallback in `fonts/`. Il risultato nel MP4 è lo stesso: il titolo è inciso nel video.

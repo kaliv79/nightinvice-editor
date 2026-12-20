@@ -11,6 +11,20 @@ mkdir -p "$STAGE/helpers" "$STAGE/exports" "$STAGE/imports" "$STAGE/tmp"
 
 cp "$ROOT/server.py" "$ROOT/index.html" "$ROOT/icon.png" "$ROOT/README.md" "$STAGE/"
 cp "$ROOT/windows/start.bat" "$STAGE/start.bat"
+if [[ -d "$ROOT/fonts" ]]; then
+  mkdir -p "$STAGE/fonts"
+  cp -R "$ROOT/fonts/." "$STAGE/fonts/"
+fi
+if [[ ! -x "$ROOT/vendor/python/windows-x64/python/python.exe" || ! -f "$ROOT/vendor/ffmpeg/windows-x64/ffmpeg.exe" ]]; then
+  "$ROOT/scripts/fetch-vendor.sh"
+fi
+mkdir -p "$STAGE/vendor/python" "$STAGE/vendor/ffmpeg"
+cp -R "$ROOT/vendor/python/windows-x64" "$STAGE/vendor/python/"
+cp -R "$ROOT/vendor/ffmpeg/windows-x64" "$STAGE/vendor/ffmpeg/"
+if [[ -d "$ROOT/vendor/licenses" ]]; then
+  mkdir -p "$STAGE/vendor/licenses"
+  cp -R "$ROOT/vendor/licenses/." "$STAGE/vendor/licenses/"
+fi
 if [[ -f "$ROOT/helpers/transcribe.swift" ]]; then
   cp "$ROOT/helpers/transcribe.swift" "$STAGE/helpers/"
 fi
