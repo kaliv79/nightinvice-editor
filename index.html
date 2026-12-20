@@ -632,6 +632,39 @@
     font-size: 10px;
     letter-spacing: 0.02em;
   }
+  .limiter-on {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--text);
+    font-weight: 650;
+  }
+  .limiter-on input { margin: 0; }
+  #reminderStack {
+    position: fixed;
+    top: 54px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    pointer-events: none;
+  }
+  .app-reminder {
+    pointer-events: none;
+    padding: 6px 12px;
+    border-radius: 8px;
+    background: rgba(20, 20, 22, 0.92);
+    color: #f5f5f7;
+    border: 0.5px solid rgba(255, 255, 255, 0.16);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  }
+  .app-reminder[hidden] { display: none !important; }
   .limiter-row {
     display: flex;
     align-items: center;
@@ -1690,6 +1723,11 @@
     border-color: rgba(0, 0, 0, 0.08);
   }
   html[data-theme="light"] .limiter-control { border-top-color: rgba(0, 0, 0, 0.1); }
+  html[data-theme="light"] .app-reminder {
+    background: rgba(255, 255, 255, 0.94);
+    color: #1d1d1f;
+    border-color: rgba(0, 0, 0, 0.12);
+  }
   html[data-theme="light"] .track-label,
   html[data-theme="light"] .label { background: #ececf0; }
   html[data-theme="light"] .track-btns span,
@@ -2524,7 +2562,12 @@
           <div><b>TP</b> (True Peak): <span id="lufsTP">—</span> dBTP</div>
         </div>
         <div class="limiter-control" id="limiterPanel">
-          <div class="limiter-head">Limiter</div>
+          <div class="limiter-head">
+            <label class="limiter-on" for="limiterOn">
+              <input id="limiterOn" type="checkbox" checked>
+              Limiter
+            </label>
+          </div>
           <div class="limiter-row">
             <span>Tetto</span>
             <input id="limiterCeiling" type="range" min="-6" max="-0.5" step="0.1" value="-1.5" title="Tetto true peak in anteprima ed export">
@@ -2535,7 +2578,11 @@
     </aside>
   </div>
 
-  <div class="keys">Fai clic per selezionare, oppure fai clic in uno spazio vuoto e trascina per una selezione a riquadro. Usa Shift, Opt e Cmd per altre opzioni. · V C T M · ⌘K · ?</div>
+  <div id="reminderStack" aria-live="polite">
+  <div id="formatReminder" class="app-reminder" hidden></div>
+  <div id="limiterReminder" class="app-reminder" hidden></div>
+</div>
+<div class="keys">Fai clic per selezionare, oppure fai clic in uno spazio vuoto e trascina per una selezione a riquadro. Usa Shift, Opt e Cmd per altre opzioni. · V C T M · ⌘K · ?</div>
 </div>
 <button id="pickVideo" class="primary" type="button" hidden aria-hidden="true">Importa</button>
 <input id="videoFile" type="file" accept="video/*" hidden>
@@ -2704,7 +2751,7 @@ const edit = {
   color: "none",
   blurBg: false, fit: "crop", bgColor: "#111111", textColor: "#ffffff",
   crossfade: 0, maintainPitch: true, includeAudio: true,
-  youtubeLoud: true, duckMusic: true, limiterCeiling: -1.5,
+  youtubeLoud: true, duckMusic: true, limiterOn: true, limiterCeiling: -1.5,
   quality: "high", exportScope: "social", container: "mp4", canvasW: 0, canvasH: 0,
   effects: { vignette: false, sharp: false, grain: false, cinema: false, glitch: false, flash: false, stabilize: false, blur: false },
   useDefaultLogo: false, useDefaultMusic: false,
@@ -2847,18 +2894,56 @@ function formatLimiterCeilingDb(v) {
   const t = comma(v, 1);
   return t.startsWith("-") ? "−" + t.slice(1) : t;
 }
+function limiterIsOn() {
+  return edit.limiterOn !== false;
+}
 function updateAudioLimiter() {
   if (!audioLimiter) return;
   const ceiling = limiterCeilingDb();
-  audioLimiter.threshold.value = ceiling;
+  audioLimiter.threshold.value = limiterIsOn() ? ceiling : 0;
   audioLimiter.knee.value = 0;
-  audioLimiter.ratio.value = 20;
+  audioLimiter.ratio.value = limiterIsOn() ? 20 : 1;
   audioLimiter.attack.value = 0.001;
   audioLimiter.release.value = 0.08;
 }
 function refreshLimiterUi() {
+  const onEl = document.getElementById("limiterOn");
+  if (onEl) onEl.checked = limiterIsOn();
   const val = document.getElementById("limiterCeilingVal");
   if (val) val.textContent = formatLimiterCeilingDb(limiterCeilingDb());
+}
+const REMINDER_MS = 3200;
+let formatReminderTimer = 0;
+let limiterReminderTimer = 0;
+function showAppReminder(id, text, timerName) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.textContent = text;
+  el.hidden = false;
+  if (timerName === "format") {
+    clearTimeout(formatReminderTimer);
+    formatReminderTimer = setTimeout(() => { el.hidden = true; }, REMINDER_MS);
+  } else {
+    clearTimeout(limiterReminderTimer);
+    limiterReminderTimer = setTimeout(() => { el.hidden = true; }, REMINDER_MS);
+  }
+}
+function formatReminderText() {
+  const preset = formatPreset(previewFormat);
+  return preset.label.indexOf("·") >= 0 ? preset.label : (preset.label + " · " + preset.w + "×" + preset.h);
+}
+function limiterReminderText() {
+  return "Limiter · " + formatLimiterCeilingDb(limiterCeilingDb()) + " dBTP";
+}
+function showFormatReminder() {
+  showAppReminder("formatReminder", formatReminderText(), "format");
+}
+function showLimiterReminder() {
+  showAppReminder("limiterReminder", limiterReminderText(), "limiter");
+}
+function showOpenReminders() {
+  showFormatReminder();
+  showLimiterReminder();
 }
 let meterBuf = null;
 let lastFrame = performance.now();
@@ -3106,6 +3191,7 @@ function readFields() {
   edit.includeAudio = document.getElementById("includeAudio").checked;
   edit.youtubeLoud = document.getElementById("youtubeLoud").checked;
   edit.duckMusic = document.getElementById("duckMusic").checked;
+  edit.limiterOn = document.getElementById("limiterOn").checked;
   edit.limiterCeiling = Number(document.getElementById("limiterCeiling").value);
   updateAudioLimiter();
   refreshLimiterUi();
@@ -5156,6 +5242,7 @@ function projectBody() {
     includeAudio: edit.includeAudio !== false,
     youtubeLoud: edit.youtubeLoud !== false,
     duckMusic: edit.duckMusic !== false,
+    limiterOn: limiterIsOn(),
     limiterCeiling: limiterCeilingDb()
   };
   const musicTiming = musicExportTiming();
@@ -5460,6 +5547,7 @@ document.getElementById("outputFormatSelect").addEventListener("change", (event)
   reflowLogoCornerIfPinned();
   applyLook();
   layoutOverlays();
+  showFormatReminder();
   scheduleSessionSave();
 });
 document.querySelectorAll(".segment[data-select]").forEach((seg) => {
@@ -5538,6 +5626,19 @@ document.getElementById("zoomOut").onclick = () => { previewZoom = Math.max(0.6,
       edit.limiterCeiling = Number(limiterEl.value);
       updateAudioLimiter();
       refreshLimiterUi();
+      showLimiterReminder();
+      scheduleSessionSave();
+    });
+  }
+  const limiterOnEl = document.getElementById("limiterOn");
+  if (limiterOnEl) {
+    limiterOnEl.addEventListener("change", () => {
+      remember();
+      edit.limiterOn = limiterOnEl.checked;
+      updateAudioLimiter();
+      refreshLimiterUi();
+      if (edit.limiterOn) showLimiterReminder();
+      scheduleSessionSave();
     });
   }
 }
@@ -5798,6 +5899,7 @@ function ingestProjectDocumentInner(doc, okMessage) {
   if (!edit.fit) edit.fit = edit.blurBg ? "blur" : "crop";
   if (edit.gameMuted == null) edit.gameMuted = false;
   if (edit.musicMuted == null) edit.musicMuted = false;
+  if (edit.limiterOn == null) edit.limiterOn = true;
   if (edit.limiterCeiling == null || !Number.isFinite(Number(edit.limiterCeiling))) {
     edit.limiterCeiling = LIMITER_CEILING_DEFAULT;
   }
@@ -5895,6 +5997,10 @@ function startNewVideo() {
   edit.coverLogoW = 0.18;
   edit.coverLogoH = 0.12;
   edit.coverLogoColor = "#000000";
+  edit.limiterOn = true;
+  edit.limiterCeiling = LIMITER_CEILING_DEFAULT;
+  refreshLimiterUi();
+  updateAudioLimiter();
   history = [];
   future = [];
   vid.removeAttribute("src");
@@ -6964,6 +7070,7 @@ fetch("/api/defaults").then((response) => response.json()).then((data) => {
         const n = effectiveMusicClips().length;
         setStatus(label + " su A2" + (n > 1 ? " (" + n + " clip)" : "") + " — sessione ripristinata.", "ok");
       }
+      showOpenReminders();
       return;
     }
     consumePendingMusic();
@@ -6974,8 +7081,12 @@ fetch("/api/defaults").then((response) => response.json()).then((data) => {
         setStatus(recent.name + " — premi ▶.", "ok");
       }).catch(() => {});
     }
+    showOpenReminders();
   });
-}).catch(() => applyLook());
+}).catch(() => {
+  applyLook();
+  showOpenReminders();
+});
 const BULK_PUBLISH_KEY = "vicecut-bulk-publish";
 const BULK_CHANNEL_LABELS = {
   youtube: "YouTube",

@@ -633,6 +633,7 @@ def clean_settings(raw):
         "includeAudio": raw.get("includeAudio", True) is not False,
         "youtubeLoud": raw.get("youtubeLoud", True) is not False,
         "duckMusic": raw.get("duckMusic", True) is not False,
+        "limiterOn": raw.get("limiterOn", True) is not False,
         "limiterCeiling": num(raw, "limiterCeiling", -1.5, -6, -0.5),
     }
 
@@ -3526,7 +3527,7 @@ def run_export(job_id, video_paths, logo_path, music_path, settings, workdir):
                         apply_youtube_loudnorm(ffmpeg, dest, warnings)
                     except Exception:
                         warnings.append(LOUD_WARN)
-                if export_has_audio:
+                if export_has_audio and settings.get("limiterOn", True):
                     job["message"] = "Applico il limiter."
                     try:
                         apply_peak_limiter(ffmpeg, dest, limiter_ceiling_db(settings), warnings)
