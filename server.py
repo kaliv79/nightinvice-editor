@@ -1102,11 +1102,11 @@ def write_ui_prefs(prefs):
 
 
 CLIP_SUMMARY_GROUPS = (
-    ("youtube_long", "Long YouTube"),
-    ("youtube_short", "Short YouTube"),
-    ("facebook_long", "Long Facebook"),
-    ("facebook_short", "Short Facebook"),
-    ("instagram", "Instagram"),
+    ("youtube_long", "YouTube orizzontale"),
+    ("youtube_short", "YouTube Short"),
+    ("facebook_long", "Facebook quadrato"),
+    ("facebook_short", "Facebook verticale"),
+    ("instagram", "Instagram Reel"),
     ("tiktok", "TikTok"),
 )
 

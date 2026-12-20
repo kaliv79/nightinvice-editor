@@ -1835,7 +1835,7 @@
       </div>
       <div class="chrome-toolbar" role="toolbar" aria-label="Barra strumenti">
         <button type="button" class="layout-chip" id="workspaceLayoutBtn" title="Layout montaggio">
-          <span>MONTAGGIO</span>
+          <span>Montaggio</span>
           <svg width="18" height="14" viewBox="0 0 18 14" aria-hidden="true"><rect x="1" y="1.5" width="16" height="11" rx="1.5" stroke="currentColor" stroke-width="1.2" fill="none"/><path d="M11 1.5v11" stroke="currentColor" stroke-width="1.2"/></svg>
         </button>
         <button type="button" class="theme-chip" id="chromeTheme" title="Passa al tema chiaro" aria-label="Tema chiaro">
@@ -1870,8 +1870,8 @@
     <aside class="nle-panel panel-source">
       <div class="panel-tabbar" id="sourceTabs">
         <button type="button" data-source-tab="source" class="on">Sorgente</button>
-        <button type="button" data-source-tab="effects">Controlli effetti</button>
-        <button type="button" data-source-tab="mixer">Mixer clip audio</button>
+        <button type="button" data-source-tab="effects">Effetti</button>
+        <button type="button" data-source-tab="mixer">Mixer audio</button>
         <button type="button" data-source-tab="meta">Metadati</button>
       </div>
       <div class="panel-pane" data-source-pane="source">
@@ -1885,14 +1885,14 @@
                   <svg width="17" height="17" viewBox="0 0 16 16" fill="none"><path d="M8 3.5v9M4.5 8h7" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></svg>
                 </span>
                 <div class="import-card-copy">
-                  <p class="import-card-title">Nuovo video</p>
+                  <p class="import-card-title">Nuovo progetto</p>
                   <p class="import-card-desc">Chiudi il montaggio corrente e ricomincia con una timeline vuota.</p>
                 </div>
               </header>
-              <button type="button" id="newVideoBtn" class="import-cta import-cta-new-video" title="Progetto vuoto">Nuovo video</button>
+              <button type="button" id="newVideoBtn" class="import-cta import-cta-new-video" title="Progetto vuoto">Nuovo progetto</button>
               <div class="import-project-actions">
                 <button type="button" id="saveProjectBtn" class="import-cta" title="Salva il progetto su disco">Salva</button>
-                <button type="button" id="openProjectBtn" class="import-cta" title="Apri un file .vicecut.json">Apri progetto</button>
+                <button type="button" id="openProjectBtn" class="import-cta" title="Apri un file .vicecut.json">Apri</button>
               </div>
             </article>
           </div>
@@ -1903,11 +1903,11 @@
                   <svg width="17" height="17" viewBox="0 0 16 16" fill="none"><path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h2.67L8.5 4.33 10.33 3H13A1.5 1.5 0 0 1 14.5 4.5v7A1.5 1.5 0 0 1 13 13H4.5A1.5 1.5 0 0 1 3 11.5v-7Z" stroke="currentColor" stroke-width="1.2"/><path d="M8 7.25v3.5M6.25 9h3.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
                 </span>
                 <div class="import-card-copy">
-                  <p class="import-card-title">Importa da file</p>
+                  <p class="import-card-title">Importa file</p>
                   <p class="import-card-desc">Scegli un video sul disco o trascinalo nell’area qui sotto.</p>
                 </div>
               </header>
-              <button type="button" id="importFromFile" class="import-cta import-cta-file" title="Scegli un video sul disco">Scegli dal disco…</button>
+              <button type="button" id="importFromFile" class="import-cta import-cta-file" title="Scegli un video sul disco">Scegli file</button>
               <button type="button" id="localFileDrop" class="import-drop" aria-describedby="importLocalHint">
                 <span class="import-drop-icon" aria-hidden="true">
                   <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -1917,7 +1917,7 @@
                 </span>
                 <span class="import-drop-body">
                   <span class="import-drop-title" id="importDropTitle">Scegli un file video</span>
-                  <span class="import-drop-sub" id="importDropSub">Trascina qui o usa Scegli dal disco</span>
+                  <span class="import-drop-sub" id="importDropSub">Trascina qui o usa Scegli file</span>
                 </span>
               </button>
             </article>
@@ -1937,7 +1937,7 @@
               </div>
             </article>
           </div>
-          <p class="note import-hint" id="importLocalHint"><strong>Scegli dal disco</strong> apre il selettore file. <strong>Importa da link</strong> scarica l’URL incollato.</p>
+          <p class="note import-hint" id="importLocalHint"><strong>Scegli file</strong> apre il selettore file. <strong>Importa da link</strong> scarica l’URL incollato.</p>
           <p class="note import-hint" id="importLinkHint" hidden>Incolla un URL e premi Importa.</p>
         </section>
       </div>
@@ -1945,9 +1945,9 @@
         <p class="note">Controlli rapidi della clip sorgente. Per grading ed effetti usa Proprietà a destra.</p>
         <div class="segment" id="toolSeg">
           <button type="button" id="toolSelect" class="on" title="Selezione (V)">Selezione</button>
-          <button type="button" id="toolRazor" title="Lametta (C)">Lametta</button>
+          <button type="button" id="toolRazor" title="Taglio (C)">Taglio</button>
         </div>
-        <button type="button" id="snapBtn" class="ghost on" title="Calamita (S)" style="width:100%;margin-top:8px">Calamita</button>
+        <button type="button" id="snapBtn" class="ghost on" title="Aggancio (S)" style="width:100%;margin-top:8px">Aggancio</button>
       </div>
       <div class="panel-pane" data-source-pane="mixer" hidden>
         <label class="slider vol-slider">Volume gioco (A1) <span id="gameVolValMixer">0,90</span>
@@ -1969,14 +1969,14 @@
         <div class="monitor-format" role="group" aria-label="Formato output">
           <label class="format-menu-label" for="outputFormatSelect">Formato</label>
           <select id="outputFormatSelect" title="Formato e dimensioni export">
-            <option value="youtube_long">Long YouTube</option>
-            <option value="youtube_short">Short YouTube</option>
-            <option value="instagram">Instagram</option>
-            <option value="facebook_long">Long Facebook</option>
-            <option value="facebook_short">Short Facebook</option>
-            <option value="tiktok">TikTok</option>
+            <option value="youtube_long">YouTube orizzontale · 1920×1080</option>
+            <option value="youtube_short">YouTube Short · 1080×1920</option>
+            <option value="instagram">Instagram Reel · 1080×1920</option>
+            <option value="facebook_long">Facebook quadrato · 1080×1080</option>
+            <option value="facebook_short">Facebook verticale · 1080×1920</option>
+            <option value="tiktok">TikTok · 1080×1920</option>
           </select>
-          <span id="outputFormatBadge" class="format-badge" aria-live="polite">Long YouTube · 1920×1080</span>
+          <span id="outputFormatBadge" class="format-badge" aria-live="polite">YouTube orizzontale · 1920×1080</span>
         </div>
       </div>
       <div class="stage-wrap">
@@ -2036,7 +2036,7 @@
           <button type="button" data-tab="color">Colore</button>
           <button type="button" data-tab="fx">Effetti</button>
           <button type="button" data-tab="audio">Audio</button>
-          <button type="button" data-tab="text">Grafica essenziale</button>
+          <button type="button" data-tab="text">Grafica</button>
           <button type="button" data-tab="export">Esporta</button>
           <button type="button" data-tab="publish">Pubblica</button>
         </div>
@@ -2185,7 +2185,7 @@
           <div class="clip-summary" id="clipSummaryExport" aria-live="polite">
             <p class="note">Carico il riepilogo delle clip…</p>
           </div>
-          <button type="button" class="ghost" id="clipSummaryRefreshExport" style="width:100%;margin-bottom:8px">Aggiorna riepilogo clip</button>
+          <button type="button" class="ghost" id="clipSummaryRefreshExport" style="width:100%;margin-bottom:8px">Aggiorna riepilogo</button>
         </section>
         <section class="panel-section">
           <h3>File in uscita</h3>
@@ -2229,12 +2229,12 @@
           </label>
           <select id="exportScope" hidden>
             <option value="social">YouTube, verticale e quadrato</option>
-            <option value="canvas">Solo questa inquadratura</option>
+            <option value="canvas">Solo questo formato</option>
           </select>
           <label class="field">Ambito
             <div class="segment" data-select="exportScope" role="group" aria-label="File in uscita">
               <button type="button" data-value="social" class="on">Tutti i formati</button>
-              <button type="button" data-value="canvas">Solo questa inquadratura</button>
+              <button type="button" data-value="canvas">Solo questo formato</button>
             </div>
           </label>
           <label class="field">Nome file
@@ -2248,7 +2248,7 @@
               <input id="canvasH" type="number" min="0" max="3840" step="2" value="0">
             </label>
           </div>
-          <p class="note">0 e 0 usano il formato dell'anteprima. Le dimensioni valgono solo con «Solo questa inquadratura».</p>
+          <p class="note">0 e 0 usano il formato dell'anteprima. Le dimensioni valgono solo con «Solo questo formato».</p>
           <button type="button" class="primary" id="exportPanelBtn" style="width:100%;margin-top:10px;min-height:34px">Esporta video</button>
         </section>
       </div>
@@ -2258,7 +2258,7 @@
           <div class="clip-summary" id="clipSummaryPublish" aria-live="polite">
             <p class="note">Carico il riepilogo delle clip…</p>
           </div>
-          <button type="button" class="ghost" id="clipSummaryRefreshPublish" style="width:100%;margin-bottom:8px">Aggiorna riepilogo clip</button>
+          <button type="button" class="ghost" id="clipSummaryRefreshPublish" style="width:100%;margin-bottom:8px">Aggiorna riepilogo</button>
         </section>
         <section class="panel-section" aria-labelledby="bulkPublishHeading">
           <h3 id="bulkPublishHeading">Pubblicazione multipla</h3>
@@ -2320,7 +2320,7 @@
             <strong>Accesso richiesto</strong>
             <p id="bulkPublishAskText">Per pubblicare serve l’accesso nel browser. Nessun video è stato caricato.</p>
           </div>
-          <button type="button" class="primary" id="bulkPublishBtn" style="width:100%;min-height:34px" disabled title="Scegli almeno un canale e imposta data e ora">Pubblica in programmazione</button>
+          <button type="button" class="primary" id="bulkPublishBtn" style="width:100%;min-height:34px" disabled title="Scegli almeno un canale e imposta data e ora">Programma pubblicazione</button>
           <p class="note" id="bulkPublishHint">Scegli almeno un canale e imposta data e ora per attivare il comando.</p>
         </section>
       </div>
@@ -2343,10 +2343,10 @@
       </div>
       <div class="panel-pane">
         <div class="bin-import-bar">
-          <button type="button" id="newVideoBin" class="btn" title="Progetto vuoto">Nuovo video</button>
+          <button type="button" id="newVideoBin" class="btn" title="Progetto vuoto">Nuovo progetto</button>
           <button type="button" id="saveProjectBin" class="btn" title="Salva il progetto">Salva</button>
-          <button type="button" id="openProjectBin" class="btn" title="Apri .vicecut.json">Apri progetto</button>
-          <button type="button" id="importFromFileBin" class="btn" title="Scegli un video sul disco">Importa da file</button>
+          <button type="button" id="openProjectBin" class="btn" title="Apri .vicecut.json">Apri</button>
+          <button type="button" id="importFromFileBin" class="btn" title="Scegli un video sul disco">Importa file</button>
         </div>
         <input class="bin-search" id="projectSearch" type="search" placeholder="Cerca" aria-label="Cerca nel progetto">
         <div class="project-assets" id="projectBin"></div>
@@ -2369,7 +2369,7 @@
           <span>Logo sulla Scrivania: <span id="defaultLogoName"></span></span>
         </label>
         <h3 class="cover-logo-title">Logo già nel video</h3>
-        <button id="coverLogoBtn" class="btn" type="button">Copri logo nel video</button>
+        <button id="coverLogoBtn" class="btn" type="button">Copri logo</button>
         <p class="note" id="coverLogoNote">Copre con un riquadro opaco un logo già impresso nel video. Poi puoi usare Scegli logo.</p>
         <div id="coverLogoControls" hidden>
           <label class="slider">Posizione X <span id="coverLogoXVal">2%</span>
@@ -2388,12 +2388,12 @@
             <input id="coverLogoColor" type="color" value="#000000">
           </label>
           <p class="note">Trascina il riquadro sull'anteprima e usa l'angolo per ridimensionarlo. La copertura resta anche in esportazione. Il logo nuovo sta sopra.</p>
-          <button id="clearCoverLogoBtn" class="btn" type="button">Togli copertura</button>
+          <button id="clearCoverLogoBtn" class="btn" type="button">Rimuovi copertura</button>
         </div>
       </section>
       <section class="block">
         <h2>Musica</h2>
-        <button id="pickMusic" class="btn" type="button">Scegli musica</button>
+        <button id="pickMusic" class="btn" type="button">Musica</button>
         <input id="musicFile" type="file" accept="audio/*" hidden>
         <p class="note" id="musicNote">Nessuna musica</p>
         <label class="check" id="defaultMusicWrap" hidden>
@@ -2403,7 +2403,7 @@
       </section>
       <section class="block">
         <h2>Multicamera</h2>
-        <button id="addAngle" class="btn" type="button">Aggiungi angolo</button>
+        <button id="addAngle" class="btn" type="button">Logo</button>
         <input id="angleFile" type="file" accept="video/*" hidden>
         <div id="angleList"></div>
         <p class="note">I tasti 1–9 tagliano sul cursore e passano a quell'angolo. Gli angoli sono allineati dall'inizio.</p>
@@ -2426,13 +2426,13 @@
       </section>
       <section class="block">
         <h2>Segni</h2>
-        <button id="addMarker" class="btn" type="button">Segno sul cursore</button>
+        <button id="addMarker" class="btn" type="button">Marcatore</button>
         <div id="markerList"></div>
-        <p class="note">M mette un segno. «Segni sul ritmo» legge la musica, oppure il video se non c'è musica. La calamita si attacca ai segni. Il file dei segni esce accanto all'MP4.</p>
+        <p class="note">M mette un segno. «Ritmo» legge la musica, oppure il video se non c'è musica. L'aggancio si attacca ai segni. Il file dei segni esce accanto all'MP4.</p>
       </section>
       <section class="block">
         <h2>Tasti</h2>
-        <button id="keysBtn" class="btn" type="button">Mappa dei tasti</button>
+        <button id="keysBtn" class="btn" type="button">Scorciatoie</button>
       </section>
       <section class="block">
         <h2>Premiere e DaVinci</h2>
@@ -2454,7 +2454,7 @@
       <div class="timeline-body">
         <div class="tl-tools" aria-label="Strumenti timeline">
           <button type="button" id="tlToolSelect" class="on" title="Selezione (V)">↖</button>
-          <button type="button" id="tlToolRazor" title="Lametta (C)">⌷</button>
+          <button type="button" id="tlToolRazor" title="Taglio (C)">⌷</button>
           <button type="button" title="Penna" disabled>✎</button>
           <button type="button" title="Mano" disabled>✋</button>
           <button type="button" title="Testo (T)" id="tlToolText">T</button>
@@ -2474,22 +2474,22 @@
                 <span class="glabel">Montaggio</span>
                 <div class="rowbtns">
                   <button type="button" class="cmd" id="splitBtn">Taglia qui</button>
-                  <button type="button" class="cmd" id="sceneBtn" title="Un passaggio ffmpeg sul video principale. I cambi diventano tagli.">Cambi scena</button>
-                  <button type="button" class="cmd" id="silenceBtn" title="Misura l'audio del gioco e chiude i buchi, lasciando un breve silenzio sul taglio.">Tratti muti</button>
+                  <button type="button" class="cmd" id="sceneBtn" title="Un passaggio ffmpeg sul video principale. I cambi diventano tagli.">Scene</button>
+                  <button type="button" class="cmd" id="silenceBtn" title="Misura l'audio del gioco e chiude i buchi, lasciando un breve silenzio sul taglio.">Silenzi</button>
                 </div>
               </div>
               <div class="tgroup">
                 <span class="glabel">Musica</span>
                 <div class="rowbtns">
-                  <button type="button" class="cmd" id="beatBtn" title="Legge la musica, oppure il video se non c'è musica.">Segni sul ritmo</button>
+                  <button type="button" class="cmd" id="beatBtn" title="Legge la musica, oppure il video se non c'è musica.">Ritmo</button>
                 </div>
               </div>
               <div class="tgroup">
                 <span class="glabel">Tagli</span>
                 <div class="rowbtns">
-                  <button type="button" class="ghost" id="deleteBtn">Chiudi il buco</button>
+                  <button type="button" class="ghost" id="deleteBtn">Chiudi spazio</button>
                   <button type="button" class="ghost" id="dupBtn">Duplica</button>
-                  <button type="button" class="ghost" id="clearMarks">Togli I/O</button>
+                  <button type="button" class="ghost" id="clearMarks">Rimuovi punti</button>
                 </div>
               </div>
             </div>
@@ -2543,13 +2543,13 @@
 <button type="button" id="exportBtn" class="primary" hidden aria-hidden="true">Esporta</button>
 <div id="keymap" hidden>
   <div class="sheet">
-    <h2>Mappa dei tasti</h2>
+    <h2>Scorciatoie</h2>
     <ul>
-      <li>V selezione, C lametta, S calamita</li>
+      <li>V selezione, C taglio, S aggancio</li>
       <li>Spazio play e pausa, K ferma, J e L navetta</li>
       <li>I attacco, O stacco, X toglie attacco e stacco</li>
-      <li>Q accorcia l'inizio del taglio, W la fine, e chiude il buco</li>
-      <li>⌘K taglia sul cursore, Canc chiude il buco, ⌘D duplica</li>
+      <li>Q accorcia l'inizio del taglio, W la fine, e chiude lo spazio</li>
+      <li>⌘K taglia sul cursore, Canc chiude lo spazio, ⌘D duplica</li>
       <li>⌘Z annulla, ⇧⌘Z ripete, Esc toglie la selezione</li>
       <li>Frecce: un fotogramma, con Maiusc un secondo. Su e giù saltano i tagli</li>
       <li>1–9 cambiano angolo sul cursore</li>
@@ -2642,12 +2642,12 @@ void initUiTheme();
 const LABEL = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--label")) || 132;
 const LOGO_MARGIN = 0.03;
 const OUTPUT_PRESETS = {
-  youtube_long: { label: "Long YouTube", w: 1920, h: 1080, stage: "youtube" },
-  youtube_short: { label: "Short YouTube", w: 1080, h: 1920, stage: "short" },
-  instagram: { label: "Instagram", w: 1080, h: 1920, stage: "short" },
-  facebook_long: { label: "Long Facebook", w: 1080, h: 1080, stage: "square" },
-  facebook_short: { label: "Short Facebook", w: 1080, h: 1920, stage: "short" },
-  tiktok: { label: "TikTok", w: 1080, h: 1920, stage: "short" },
+  youtube_long: { label: "YouTube orizzontale · 1920×1080", w: 1920, h: 1080, stage: "youtube" },
+  youtube_short: { label: "YouTube Short · 1080×1920", w: 1080, h: 1920, stage: "short" },
+  instagram: { label: "Instagram Reel · 1080×1920", w: 1080, h: 1920, stage: "short" },
+  facebook_long: { label: "Facebook quadrato · 1080×1080", w: 1080, h: 1080, stage: "square" },
+  facebook_short: { label: "Facebook verticale · 1080×1920", w: 1080, h: 1920, stage: "short" },
+  tiktok: { label: "TikTok · 1080×1920", w: 1080, h: 1920, stage: "short" },
 };
 const LEGACY_PREVIEW_FORMATS = {
   youtube: [1920, 1080, "youtube"],
@@ -2692,7 +2692,7 @@ function syncOutputFormatUi() {
   const key = outputPresetKey(previewFormat);
   const preset = formatPreset(previewFormat);
   if (OUTPUT_PRESETS[key]) select.value = key;
-  badge.textContent = preset.label + " · " + preset.w + "×" + preset.h;
+  badge.textContent = preset.label.indexOf("·") >= 0 ? preset.label : (preset.label + " · " + preset.w + "×" + preset.h);
 }
 const edit = {
   logoX: 0.79, logoY: 0.65, logoW: 0.18, logoCorner: "br",
@@ -3546,7 +3546,7 @@ function syncCoverLogoUi() {
   const controls = document.getElementById("coverLogoControls");
   if (btn) {
     btn.classList.toggle("on", on);
-    btn.textContent = on ? "Logo nel video coperto" : "Copri logo nel video";
+    btn.textContent = "Copri logo";
   }
   if (note) {
     note.textContent = on
@@ -3764,16 +3764,16 @@ function refreshVideoImport() {
     sub.textContent = "Scaricato da link";
   } else {
     title.textContent = "Scegli un file video";
-    sub.textContent = "Trascina qui o usa Scegli dal disco";
+    sub.textContent = "Trascina qui o usa Scegli file";
   }
   const url = document.getElementById("sourceUrl").value.trim();
   const localHint = document.getElementById("importLocalHint");
   const linkHint = document.getElementById("importLinkHint");
   localHint.classList.toggle("on-link", !!url);
   if (url) {
-    localHint.innerHTML = "Link pronto: <strong>Importa</strong> scarica l’URL. <strong>Scegli dal disco</strong> apre sempre i file locali.";
+    localHint.innerHTML = "Link pronto: <strong>Importa</strong> scarica l’URL. <strong>Scegli file</strong> apre sempre i file locali.";
   } else {
-    localHint.innerHTML = "<strong>Scegli dal disco</strong> apre il selettore. <strong>Importa da link</strong> scarica l’URL incollato.";
+    localHint.innerHTML = "<strong>Scegli file</strong> apre il selettore. <strong>Importa da link</strong> scarica l’URL incollato.";
   }
   linkHint.classList.toggle("on-link", !!url);
   const primary = document.getElementById("pickVideo");
