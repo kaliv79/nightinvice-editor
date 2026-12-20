@@ -16,6 +16,14 @@ final class VicecutSaveScriptHandler: NSObject, WKScriptMessageHandler {
     }
 }
 
+final class VicecutThemeScriptHandler: NSObject, WKScriptMessageHandler {
+    weak var host: AppDelegate?
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        host?.handleThemeScriptMessage(message)
+    }
+}
+
 final class DropWebView: WKWebView {
     weak var adoptHost: AppDelegate?
     private let adoptThreshold = 64 * 1024 * 1024
@@ -78,6 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     var stopped = false
     let stopLock = NSLock()
     private var saveScriptHandler: VicecutSaveScriptHandler?
+    private var themeScriptHandler: VicecutThemeScriptHandler?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let config = WKWebViewConfiguration()
@@ -87,6 +96,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         saveHandler.host = self
         saveScriptHandler = saveHandler
         config.userContentController.add(saveHandler, name: "vicecutSave")
+        let themeHandler = VicecutThemeScriptHandler()
+        themeHandler.host = self
+        themeScriptHandler = themeHandler
+        config.userContentController.add(themeHandler, name: "vicecutTheme")
         if let boot = savedSessionBootScript() {
             config.userContentController.addUserScript(boot)
         }
@@ -103,8 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         window.isMovableByWindowBackground = true
         window.delegate = self
         window.minSize = NSSize(width: 900, height: 640)
-        window.appearance = NSAppearance(named: .darkAqua)
-        window.backgroundColor = NSColor(srgbRed: 0.071, green: 0.078, blue: 0.102, alpha: 1)
+        applyNativeUiTheme(readSavedUiTheme())
         window.center()
 
         webView = DropWebView(frame: window.contentView!.bounds, configuration: config)
@@ -112,12 +124,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         webView.autoresizingMask = [.width, .height]
         webView.setValue(false, forKey: "drawsBackground")
         webView.setValue(false, forKey: "opaque")
-        if #available(macOS 13.0, *) {
-            webView.underPageBackgroundColor = NSColor(srgbRed: 0.055, green: 0.059, blue: 0.063, alpha: 1)
-        }
         webView.navigationDelegate = self
         webView.uiDelegate = self
         window.contentView?.addSubview(webView)
+        applyNativeUiTheme(readSavedUiTheme())
         window.makeKeyAndOrderFront(nil)
         if #available(macOS 14.0, *) {
             NSApp.activate()
@@ -130,7 +140,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             do {
                 let url = try self.launchServer()
                 DispatchQueue.main.async {
-                    self.webView.load(URLRequest(url: url))
+                    var request = URLRequest(url: url)
+                    request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+                    self.webView.load(request)
                 }
             } catch {
                 let text = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
@@ -155,11 +167,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        applyNativeUiTheme(readSavedUiTheme())
+        syncWebUiThemeFromPrefs()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            self?.syncWebUiThemeFromPrefs()
+        }
         for delay in [1.0, 2.5, 4.5] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                 self?.injectSavedSessionIfNeeded()
             }
         }
+    }
+
+    func syncWebUiThemeFromPrefs() {
+        guard let webView = webView else { return }
+        let theme = readSavedUiTheme()
+        let applyJs: String
+        if theme == "light" {
+            applyJs = """
+            (function(){
+              if (typeof applyUiTheme === 'function') { applyUiTheme('light'); return 'fn'; }
+              document.documentElement.dataset.theme = 'light';
+              if (typeof syncThemeChrome === 'function') syncThemeChrome();
+              return 'dom';
+            })();
+            """
+        } else {
+            applyJs = """
+            (function(){
+              if (typeof applyUiTheme === 'function') { applyUiTheme('dark'); return 'fn'; }
+              try { delete document.documentElement.dataset.theme; } catch (e) {}
+              if (typeof syncThemeChrome === 'function') syncThemeChrome();
+              return 'dom';
+            })();
+            """
+        }
+        webView.evaluateJavaScript(applyJs, completionHandler: nil)
     }
 
     func runtimeSessionURL() -> URL? {
@@ -361,6 +404,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             panel.beginSheetModal(for: window, completionHandler: finish)
         } else {
             finish(panel.runModal())
+        }
+    }
+
+    func savedUiPrefsURL() -> URL? {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("ViceCut/runtime/ui-prefs.json", isDirectory: false)
+    }
+
+    func readSavedUiTheme() -> String {
+        guard let url = savedUiPrefsURL(),
+              let data = try? Data(contentsOf: url),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let theme = root["theme"] as? String,
+              theme == "light" || theme == "dark" else {
+            return "dark"
+        }
+        return theme
+    }
+
+    func applyNativeUiTheme(_ theme: String) {
+        let light = theme == "light"
+        if light {
+            window?.appearance = NSAppearance(named: .aqua)
+            window?.backgroundColor = NSColor(srgbRed: 0.941, green: 0.941, blue: 0.961, alpha: 1)
+            if #available(macOS 13.0, *) {
+                webView?.underPageBackgroundColor = NSColor(srgbRed: 0.949, green: 0.949, blue: 0.969, alpha: 1)
+            }
+        } else {
+            window?.appearance = NSAppearance(named: .darkAqua)
+            window?.backgroundColor = NSColor(srgbRed: 0.071, green: 0.078, blue: 0.102, alpha: 1)
+            if #available(macOS 13.0, *) {
+                webView?.underPageBackgroundColor = NSColor(srgbRed: 0.055, green: 0.059, blue: 0.063, alpha: 1)
+            }
+        }
+    }
+
+    func handleThemeScriptMessage(_ message: WKScriptMessage) {
+        guard message.name == "vicecutTheme",
+              let body = message.body as? [String: Any],
+              let theme = body["theme"] as? String else { return }
+        DispatchQueue.main.async {
+            self.applyNativeUiTheme(theme)
         }
     }
 

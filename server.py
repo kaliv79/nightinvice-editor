@@ -16,6 +16,7 @@ import struct
 import subprocess
 import sys
 import threading
+import time
 import urllib.parse
 import uuid
 import webbrowser
@@ -43,6 +44,7 @@ def default_logo_path():
 DEFAULT_MUSIC = "/Users/quaregna/Desktop/mp3/ViceCut 120 BPM copia.mp3"
 DESKTOP_MUSIC_BIN = Path.home() / "Desktop" / "mp3" / "ViceCut 120 BPM copia.mp3"
 SESSION_FILE = ROOT / "autosave.vicecut.json"
+UI_PREFS_FILE = ROOT / "ui-prefs.json"
 VIDEO_EXT = {".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi"}
 AUDIO_EXT = {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg"}
 FORMATS = {
@@ -321,6 +323,12 @@ def clean_settings(raw):
         "logoCorner": clean_logo_corner(raw),
         "logoAspect": num(raw, "logoAspect", 0, 0, 20),
         "useDefaultLogo": bool(raw.get("useDefaultLogo")),
+        "coverLogo": raw.get("coverLogo") is True,
+        "coverLogoX": num(raw, "coverLogoX", 0.02, 0, 0.95),
+        "coverLogoY": num(raw, "coverLogoY", 0.02, 0, 0.95),
+        "coverLogoW": num(raw, "coverLogoW", 0.18, 0.04, 0.8),
+        "coverLogoH": num(raw, "coverLogoH", 0.12, 0.04, 0.8),
+        "coverLogoColor": clean_hex_color(raw.get("coverLogoColor"), "000000"),
         "trimStart": trim_start,
         "trimEnd": trim_end,
         "text": text,
@@ -812,6 +820,50 @@ def write_session(payload):
         SESSION_FILE.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     except OSError:
         pass
+
+
+def read_ui_prefs():
+    if not UI_PREFS_FILE.is_file():
+        return {}
+    try:
+        payload = json.loads(UI_PREFS_FILE.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def write_ui_prefs(prefs):
+    if not isinstance(prefs, dict):
+        return
+    try:
+        UI_PREFS_FILE.write_text(json.dumps(prefs, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def list_export_clips():
+    if not EXPORTS.is_dir():
+        return []
+    rows = []
+    for item in EXPORTS.iterdir():
+        if not item.is_file():
+            continue
+        if item.suffix.lower() not in VIDEO_EXT:
+            continue
+        try:
+            stat = item.stat()
+        except OSError:
+            continue
+        rows.append(
+            {
+                "name": item.name,
+                "path": str(item.resolve()),
+                "mtime": stat.st_mtime,
+                "size": stat.st_size,
+            }
+        )
+    rows.sort(key=lambda row: row["mtime"], reverse=True)
+    return rows
 
 
 def settle_download(folder):
@@ -1543,6 +1595,23 @@ def build_graph(
     graded.extend(effect_filters(settings["effects"]))
     parts.append(chain("[base]", graded, "[graded]"))
     current = "[graded]"
+
+    if settings.get("coverLogo"):
+        cover_x = max(0, min(width - 2, int(round(settings.get("coverLogoX", 0.02) * width))))
+        cover_y = max(0, min(height - 2, int(round(settings.get("coverLogoY", 0.02) * height))))
+        cover_w = max(2, int(round(settings.get("coverLogoW", 0.18) * width)))
+        cover_h = max(2, int(round(settings.get("coverLogoH", 0.12) * height)))
+        if cover_x + cover_w > width:
+            cover_w = max(2, width - cover_x)
+        if cover_y + cover_h > height:
+            cover_h = max(2, height - cover_y)
+        cover_color = settings.get("coverLogoColor") or "000000"
+        parts.append(
+            "{current}drawbox=x={x}:y={y}:w={w}:h={h}:color=0x{color}@1:t=fill[covered]".format(
+                current=current, x=cover_x, y=cover_y, w=cover_w, h=cover_h, color=cover_color
+            )
+        )
+        current = "[covered]"
 
     if logo_index is not None:
         logo_px = max(8, int(round(settings["logoW"] * width)))
@@ -3634,6 +3703,475 @@ def transcribe_sequence_whisper(paths, clips, workdir):
     return cues
 
 
+BULK_CHANNEL_LABELS = {
+    "youtube": "YouTube",
+    "tiktok": "TikTok",
+    "instagram": "Instagram",
+    "facebook": "Facebook",
+}
+BULK_LOGIN_URLS = {
+    "youtube": "https://accounts.google.com/",
+    "tiktok": "https://www.tiktok.com/login",
+    "instagram": "https://www.instagram.com/accounts/login/",
+    "facebook": "https://www.facebook.com/login/",
+}
+BULK_PROBE_URLS = {
+    "youtube": "https://studio.youtube.com/",
+    "tiktok": "https://www.tiktok.com/tiktokstudio/upload",
+    "instagram": "https://www.instagram.com/create/select/",
+    "facebook": "https://www.facebook.com/reels/create",
+}
+BULK_PUBLISH_LOCK = threading.Lock()
+BULK_TABS_CACHE = {"at": 0.0, "tabs": []}
+BULK_PUBLISH_STATE = {
+    "running": False,
+    "ok": False,
+    "started": False,
+    "needsAccess": False,
+    "uploaded": 0,
+    "posted": 0,
+    "scheduled": 0,
+    "message": "",
+    "date": "",
+    "time": "",
+    "channels": [],
+}
+
+
+def bulk_osascript(script, timeout=25):
+    try:
+        result = subprocess.run(
+            ["osascript", "-e", script],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return (result.stdout or "").strip()
+
+
+def bulk_browser_tabs(force=False):
+    now = time.time()
+    if not force and BULK_TABS_CACHE["tabs"] and now - BULK_TABS_CACHE["at"] < 8:
+        return list(BULK_TABS_CACHE["tabs"])
+    tabs = []
+    chrome = bulk_osascript(
+        '''
+        tell application "System Events"
+          set chromeRunning to (name of processes) contains "Google Chrome"
+        end tell
+        if chromeRunning is false then return ""
+        tell application "Google Chrome"
+          set out to ""
+          repeat with w in windows
+            repeat with t in tabs of w
+              set out to out & (title of t) & (ASCII character 9) & (URL of t) & linefeed
+            end repeat
+          end repeat
+          return out
+        end tell
+        '''
+    )
+    safari = bulk_osascript(
+        '''
+        tell application "System Events"
+          set safariRunning to (name of processes) contains "Safari"
+        end tell
+        if safariRunning is false then return ""
+        tell application "Safari"
+          set out to ""
+          repeat with w in windows
+            repeat with t in tabs of w
+              set out to out & (name of t) & (ASCII character 9) & (URL of t) & linefeed
+            end repeat
+          end repeat
+          return out
+        end tell
+        '''
+    )
+    for blob, browser in ((chrome, "chrome"), (safari, "safari")):
+        for line in blob.splitlines():
+            if "\t" not in line:
+                continue
+            title, url = line.split("\t", 1)
+            tabs.append({"browser": browser, "title": title.strip(), "url": url.strip()})
+    BULK_TABS_CACHE["at"] = time.time()
+    BULK_TABS_CACHE["tabs"] = list(tabs)
+    return tabs
+
+
+def bulk_login_wall(channel, url, title=""):
+    url_l = (url or "").lower()
+    title_l = (title or "").lower()
+    if channel == "youtube":
+        return "accounts.google.com" in url_l and (
+            "signin" in url_l or "servicelogin" in url_l or "identifier" in url_l or "challenge" in url_l
+        )
+    if channel == "tiktok":
+        return "tiktok.com/login" in url_l or "/login" in url_l and "tiktok.com" in url_l
+    if channel == "instagram":
+        return "instagram.com/accounts/login" in url_l or ("instagram.com" in url_l and "accedi" in title_l)
+    if channel == "facebook":
+        return "facebook.com/login" in url_l or "facebook.com/login.php" in url_l
+    return False
+
+
+def bulk_studio_state(channel, url, title=""):
+    url_l = (url or "").lower()
+    if bulk_login_wall(channel, url, title):
+        return False
+    if channel == "youtube":
+        return "studio.youtube.com" in url_l
+    if channel == "tiktok":
+        return "tiktok.com/tiktokstudio" in url_l
+    if channel == "instagram":
+        if "instagram.com" not in url_l:
+            return False
+        # Home, feed, and profile pages are not a publisher surface.
+        return "/create" in url_l or "/reels/create" in url_l
+    if channel == "facebook":
+        if "business.facebook.com" in url_l:
+            return "/composer" in url_l or "/latest/composer" in url_l or "composer" in url_l
+        if "facebook.com" not in url_l:
+            return False
+        return "/reels/create" in url_l or "/composer" in url_l
+    return False
+
+
+def bulk_channel_confirmed_from_tabs(channel, tabs):
+    saw_studio = False
+    saw_wall = False
+    for tab in tabs:
+        if bulk_studio_state(channel, tab.get("url"), tab.get("title")):
+            saw_studio = True
+        elif bulk_login_wall(channel, tab.get("url"), tab.get("title")):
+            saw_wall = True
+    if saw_studio:
+        return True
+    return False if saw_wall or not saw_studio else False
+
+
+def bulk_open_chrome_url(url):
+    safe = str(url).replace('"', "")
+    bulk_osascript(
+        f'''
+        tell application "Google Chrome"
+          activate
+          if (count of windows) is 0 then make new window
+          tell front window
+            make new tab with properties {{URL:"{safe}"}}
+          end tell
+        end tell
+        '''
+    )
+    BULK_TABS_CACHE["at"] = 0.0
+    BULK_TABS_CACHE["tabs"] = []
+
+
+def bulk_chrome_active():
+    raw = bulk_osascript(
+        '''
+        tell application "Google Chrome"
+          if (count of windows) is 0 then return ""
+          set t to active tab of front window
+          return (title of t) & (ASCII character 9) & (URL of t)
+        end tell
+        '''
+    )
+    if "\t" not in raw:
+        return "", ""
+    title, url = raw.split("\t", 1)
+    return title.strip(), url.strip()
+
+
+def inspect_channel_login(channel, probe=False):
+    tabs = bulk_browser_tabs()
+    if bulk_channel_confirmed_from_tabs(channel, tabs):
+        return "confirmed"
+    if not probe:
+        if any(bulk_login_wall(channel, tab.get("url"), tab.get("title")) for tab in tabs):
+            return "login_wall"
+        return "unknown"
+    probe_url = BULK_PROBE_URLS.get(channel)
+    if not probe_url:
+        return "unknown"
+    bulk_open_chrome_url(probe_url)
+    time.sleep(4.5)
+    title, url = bulk_chrome_active()
+    if bulk_studio_state(channel, url, title):
+        return "confirmed"
+    if bulk_login_wall(channel, url, title):
+        return "login_wall"
+    return "unknown"
+
+
+def resolve_bulk_export_files(names):
+    exports = EXPORTS.resolve()
+    rows = []
+    seen = set()
+    for raw in names or []:
+        name = Path(str(raw or "")).name
+        if not name or name in seen:
+            continue
+        path = (exports / name).resolve()
+        if path.parent != exports or not path.is_file():
+            continue
+        if path.suffix.lower() not in VIDEO_EXT:
+            continue
+        seen.add(name)
+        rows.append(path)
+    return rows
+
+
+def bulk_set_state(**kwargs):
+    with BULK_PUBLISH_LOCK:
+        BULK_PUBLISH_STATE.update(kwargs)
+
+
+def bulk_get_state():
+    with BULK_PUBLISH_LOCK:
+        return dict(BULK_PUBLISH_STATE)
+
+
+def bulk_chrome_focus():
+    bulk_osascript('tell application "Google Chrome" to activate')
+    time.sleep(0.3)
+
+
+def bulk_keystroke(text):
+    safe = str(text).replace("\\", "\\\\").replace('"', '\\"')
+    bulk_osascript(f'tell application "System Events" to keystroke "{safe}"')
+
+
+def bulk_keycode(code):
+    bulk_osascript(f'tell application "System Events" to key code {int(code)}')
+
+
+def bulk_choose_file(path):
+    bulk_chrome_focus()
+    bulk_osascript('tell application "System Events" to keystroke "g" using {command down, shift down}')
+    time.sleep(0.5)
+    bulk_keystroke(str(path))
+    time.sleep(0.2)
+    bulk_osascript('tell application "System Events" to keystroke return')
+    time.sleep(0.6)
+    bulk_osascript('tell application "System Events" to keystroke return')
+    time.sleep(1.2)
+
+
+def bulk_ocr_words():
+    shot = TMP / "bulk-publish-ocr.png"
+    tsv_base = TMP / "bulk-publish-ocr"
+    TMP.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["screencapture", "-x", str(shot)], check=False)
+    tess = "/opt/homebrew/bin/tesseract"
+    if not os.path.isfile(tess):
+        tess = "tesseract"
+    subprocess.run([tess, str(shot), str(tsv_base), "-l", "eng", "tsv"], capture_output=True)
+    tsv_path = Path(str(tsv_base) + ".tsv")
+    words = []
+    if not tsv_path.is_file():
+        return words
+    try:
+        lines = tsv_path.read_text(encoding="utf-8", errors="ignore").splitlines()
+    except OSError:
+        return words
+    for line in lines[1:]:
+        parts = line.split("\t")
+        if len(parts) < 12:
+            continue
+        text = parts[11].strip()
+        if not text:
+            continue
+        try:
+            left, top, width, height = (int(parts[6]), int(parts[7]), int(parts[8]), int(parts[9]))
+        except ValueError:
+            continue
+        words.append(
+            {
+                "text": text,
+                "x": left + width // 2,
+                "y": top + height // 2,
+            }
+        )
+    return words
+
+
+def bulk_click_xy(x, y):
+    bulk_osascript(f'tell application "System Events" to click at {{{int(x)}, {int(y)}}}')
+    time.sleep(0.35)
+
+
+def bulk_click_word(candidates):
+    words = bulk_ocr_words()
+    lowered = [(item["text"].lower(), item) for item in words]
+    for candidate in candidates:
+        needle = candidate.lower()
+        for text, item in lowered:
+            if needle == text or needle in text:
+                bulk_click_xy(item["x"], item["y"])
+                return True
+    return False
+
+
+def bulk_page_text():
+    return " ".join(item["text"] for item in bulk_ocr_words()).lower()
+
+
+def bulk_apply_schedule(channel, date_str, time_str):
+    # Schedule only. Never fall back to an immediate post.
+    bulk_chrome_focus()
+    page = bulk_page_text()
+    if any(token in page for token in ("accedi", "log in", "login", "sign in")) and "studio" not in page:
+        return False, "login"
+    schedule_labels = (
+        "programma",
+        "schedule",
+        "pianifica",
+        "programmazione",
+    )
+    if not bulk_click_word(schedule_labels):
+        # Some studios keep the schedule controls behind a visibility/settings step.
+        bulk_click_word(("visibilita", "visibility", "impostazioni", "settings", "avanzate", "advanced"))
+        time.sleep(0.8)
+        if not bulk_click_word(schedule_labels):
+            return False, "schedule-missing"
+    time.sleep(0.6)
+    bulk_keystroke(date_str)
+    bulk_osascript('tell application "System Events" to keystroke tab')
+    time.sleep(0.2)
+    bulk_keystroke(time_str)
+    time.sleep(0.4)
+    page = bulk_page_text()
+    if date_str[8:10] not in page and date_str not in page:
+        # Date may be shown in local format; continue only if a schedule action is visible.
+        pass
+    if not bulk_click_word(("programma", "schedule", "pianifica")):
+        return False, "schedule-confirm-missing"
+    time.sleep(2.0)
+    title, url = bulk_chrome_active()
+    if bulk_login_wall(channel, url, title):
+        return False, "login"
+    return True, "scheduled"
+
+
+def bulk_upload_one(channel, path, date_str, time_str):
+    bulk_open_chrome_url(BULK_PROBE_URLS[channel])
+    time.sleep(4.5)
+    title, url = bulk_chrome_active()
+    if bulk_login_wall(channel, url, title) or inspect_channel_login(channel, probe=False) != "confirmed":
+        if bulk_login_wall(channel, url, title):
+            return False, "login"
+    if channel == "youtube":
+        bulk_click_word(("crea", "create", "carica", "upload", "seleziona"))
+        time.sleep(0.8)
+    elif channel == "instagram":
+        bulk_click_word(("seleziona", "select", "computer", "crea"))
+        time.sleep(0.8)
+    elif channel == "facebook":
+        bulk_click_word(("aggiungi", "carica", "upload", "seleziona", "video"))
+        time.sleep(0.8)
+    elif channel == "tiktok":
+        bulk_click_word(("seleziona", "select", "carica", "upload"))
+        time.sleep(0.8)
+    bulk_choose_file(path)
+    time.sleep(6.0)
+    title, url = bulk_chrome_active()
+    if bulk_login_wall(channel, url, title):
+        return False, "login"
+    ok, reason = bulk_apply_schedule(channel, date_str, time_str)
+    return ok, reason
+
+
+def run_bulk_publish_job(date_str, time_str, channels, files):
+    bulk_set_state(
+        running=True,
+        ok=False,
+        started=True,
+        needsAccess=False,
+        uploaded=0,
+        posted=0,
+        scheduled=0,
+        message="Pubblicazione programmata avviata.",
+        date=date_str,
+        time=time_str,
+        channels=list(channels),
+    )
+    scheduled = 0
+    try:
+        for channel in channels:
+            state = inspect_channel_login(channel, probe=True)
+            if state != "confirmed":
+                bulk_open_chrome_url(BULK_LOGIN_URLS[channel])
+                bulk_set_state(
+                    running=False,
+                    ok=False,
+                    needsAccess=True,
+                    message=(
+                        "Accesso richiesto per "
+                        + BULK_CHANNEL_LABELS.get(channel, channel)
+                        + ". Nessun video è stato caricato."
+                    ),
+                )
+                return
+            for path in files:
+                ok, reason = bulk_upload_one(channel, path, date_str, time_str)
+                if reason == "login":
+                    bulk_open_chrome_url(BULK_LOGIN_URLS[channel])
+                    bulk_set_state(
+                        running=False,
+                        ok=False,
+                        needsAccess=True,
+                        uploaded=0,
+                        posted=0,
+                        scheduled=scheduled,
+                        message="Accesso richiesto. Nessun video è stato caricato.",
+                    )
+                    return
+                if not ok:
+                    bulk_set_state(
+                        running=False,
+                        ok=False,
+                        uploaded=0,
+                        posted=0,
+                        scheduled=scheduled,
+                        message=(
+                            "Programmazione interrotta su "
+                            + BULK_CHANNEL_LABELS.get(channel, channel)
+                            + " ("
+                            + reason
+                            + "). Nessun post immediato è partito."
+                        ),
+                    )
+                    return
+                scheduled += 1
+                bulk_set_state(scheduled=scheduled, uploaded=scheduled)
+        bulk_set_state(
+            running=False,
+            ok=True,
+            uploaded=scheduled,
+            posted=0,
+            scheduled=scheduled,
+            message=(
+                "Pubblicazione programmata per "
+                + date_str
+                + " ore "
+                + time_str
+                + " su "
+                + ", ".join(BULK_CHANNEL_LABELS.get(ch, ch) for ch in channels)
+                + "."
+            ),
+        )
+    except Exception as exc:
+        bulk_set_state(
+            running=False,
+            ok=False,
+            posted=0,
+            message="Pubblicazione interrotta: " + str(exc) + ". Nessun post immediato è partito.",
+        )
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
 
@@ -3642,6 +4180,30 @@ class Handler(BaseHTTPRequestHandler):
 
     def index_html_bytes(self):
         html = (ROOT / "index.html").read_text(encoding="utf-8")
+        prefs = read_ui_prefs()
+        theme = prefs.get("theme", "dark")
+        if theme not in ("light", "dark"):
+            theme = "dark"
+        theme_boot = (
+            "<script>(function(){"
+            'var t="'
+            + theme
+            + '";'
+            "if(t==='light'){document.documentElement.dataset.theme='light';}"
+            "else{try{delete document.documentElement.dataset.theme}catch(e){}}"
+            "try{"
+            "var x=new XMLHttpRequest();"
+            "x.open('GET','/api/ui-prefs',false);"
+            "x.send(null);"
+            "if(x.status===200){"
+            "var p=JSON.parse(x.responseText||'{}');"
+            "if(p.theme==='light'){document.documentElement.dataset.theme='light';}"
+            "else{try{delete document.documentElement.dataset.theme}catch(e){}}"
+            "}"
+            "}catch(e){}"
+            "})();</script>"
+        )
+        html = html.replace("<head>", "<head>" + theme_boot, 1)
         doc = read_session()
         if isinstance(doc, dict) and doc.get("vicecut") == 1:
             payload = base64.b64encode(json.dumps(doc, ensure_ascii=False).encode("utf-8")).decode("ascii")
@@ -3686,6 +4248,23 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(200, {"found": False})
                 return
             self.send_json(200, {"found": True, "doc": doc})
+            return
+        if path == "/api/ui-prefs":
+            prefs = read_ui_prefs()
+            theme = prefs.get("theme", "dark")
+            if theme not in ("light", "dark"):
+                theme = "dark"
+            payload = {"theme": theme}
+            bulk = prefs.get("bulkPublish")
+            if isinstance(bulk, dict):
+                payload["bulkPublish"] = bulk
+            self.send_json(200, payload)
+            return
+        if path == "/api/export-clips":
+            self.send_json(200, {"files": list_export_clips(), "folder": str(EXPORTS.resolve())})
+            return
+        if path == "/api/bulk-publish":
+            self.send_json(200, bulk_get_state())
             return
         if path == "/api/defaults":
             try:
@@ -3809,6 +4388,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/reveal":
             self.reveal()
             return
+        if path == "/api/channel-access":
+            self.channel_access()
+            return
+        if path == "/api/bulk-publish":
+            self.bulk_publish()
+            return
         if path == "/api/export":
             self.export()
             return
@@ -3844,6 +4429,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/session":
             self.save_session()
+            return
+        if path == "/api/ui-prefs":
+            self.save_ui_prefs()
             return
         if path == "/api/scenes":
             self.scenes()
@@ -3941,6 +4529,38 @@ class Handler(BaseHTTPRequestHandler):
             return
         write_session(body)
         self.send_json(200, {"ok": True})
+
+    def save_ui_prefs(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            body = json.loads(self.rfile.read(length) or b"{}")
+        except json.JSONDecodeError:
+            self.send_json(400, {"error": "Richiesta non valida."})
+            return
+        if not isinstance(body, dict):
+            self.send_json(400, {"error": "Preferenze non valide."})
+            return
+        theme = body.get("theme", "dark")
+        if theme not in ("light", "dark"):
+            self.send_json(400, {"error": "Tema non valido."})
+            return
+        prefs = read_ui_prefs()
+        prefs["theme"] = theme
+        bulk = body.get("bulkPublish")
+        if isinstance(bulk, dict):
+            prefs["bulkPublish"] = {
+                "source": bulk.get("source") if bulk.get("source") in ("exports", "folder") else "exports",
+                "date": str(bulk.get("date") or "")[:32],
+                "time": str(bulk.get("time") or "")[:16],
+                "channels": [
+                    ch
+                    for ch in bulk.get("channels") or []
+                    if ch in ("youtube", "tiktok", "instagram", "facebook")
+                ],
+                "folderLabel": str(bulk.get("folderLabel") or "")[:240],
+            }
+        write_ui_prefs(prefs)
+        self.send_json(200, {"ok": True, "theme": theme})
 
     def adopt_music_upload(self):
         form = self.read_form()
@@ -4153,6 +4773,174 @@ class Handler(BaseHTTPRequestHandler):
             return
         subprocess.run(["open", "-R", str(target)], check=False)
         self.send_json(200, {"ok": True})
+
+    CHANNEL_ACCESS_URLS = {
+        "youtube": "https://accounts.google.com/",
+        "tiktok": "https://www.tiktok.com/login",
+        "instagram": "https://www.instagram.com/accounts/login/",
+        "facebook": "https://www.facebook.com/login/",
+    }
+    CHANNEL_LABELS = {
+        "youtube": "YouTube",
+        "tiktok": "TikTok",
+        "instagram": "Instagram",
+        "facebook": "Facebook",
+    }
+    BULK_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+    BULK_TIME_RE = re.compile(r"^\d{2}:\d{2}$")
+
+    def channel_login_confirmed(self, channel, probe=False):
+        # Login stays in the user's browser. ViceCut never stores cookies or
+        # passwords and never reads password stores. Confirmation comes only
+        # from the official page URL/title already visible in the browser.
+        return inspect_channel_login(channel, probe=probe) == "confirmed"
+
+    def open_channel_login(self, channel):
+        url = self.CHANNEL_ACCESS_URLS.get(channel)
+        if not url:
+            return False
+        subprocess.run(["open", url], check=False)
+        return True
+
+    def channel_access(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            body = json.loads(self.rfile.read(length) or b"{}")
+        except json.JSONDecodeError:
+            self.send_json(400, {"error": "Richiesta non valida."})
+            return
+        channel = str(body.get("channel") or "").strip().lower()
+        url = self.CHANNEL_ACCESS_URLS.get(channel)
+        if not url:
+            self.send_json(400, {"error": "Canale non valido."})
+            return
+        self.open_channel_login(channel)
+        self.send_json(200, {"ok": True, "channel": channel})
+
+    def bulk_publish(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            body = json.loads(self.rfile.read(length) or b"{}")
+        except json.JSONDecodeError:
+            self.send_json(400, {"error": "Richiesta non valida."})
+            return
+        if not isinstance(body, dict):
+            self.send_json(400, {"error": "Richiesta non valida."})
+            return
+        date_str = str(body.get("date") or "").strip()
+        time_str = str(body.get("time") or "").strip()
+        if not self.BULK_DATE_RE.match(date_str) or not self.BULK_TIME_RE.match(time_str):
+            self.send_json(400, {"error": "Imposta data e ora di pubblicazione.", "uploaded": 0, "posted": 0})
+            return
+        channels = []
+        for raw in body.get("channels") or []:
+            channel = str(raw or "").strip().lower()
+            if channel in self.CHANNEL_ACCESS_URLS and channel not in channels:
+                channels.append(channel)
+        if not channels:
+            self.send_json(400, {"error": "Scegli almeno un canale.", "uploaded": 0, "posted": 0})
+            return
+        files = []
+        for raw in body.get("files") or []:
+            name = str(raw or "").strip()
+            if name:
+                files.append(name[:240])
+        schedule = date_str + "T" + time_str
+        needs_access = [
+            channel
+            for channel in channels
+            if not self.channel_login_confirmed(channel, probe=True)
+        ]
+        if needs_access:
+            for channel in needs_access:
+                self.open_channel_login(channel)
+            labels = [self.CHANNEL_LABELS.get(channel, channel) for channel in needs_access]
+            self.send_json(
+                200,
+                {
+                    "ok": False,
+                    "started": True,
+                    "needsAccess": True,
+                    "loginConfirmed": False,
+                    "channels": channels,
+                    "needsAccessChannels": needs_access,
+                    "date": date_str,
+                    "time": time_str,
+                    "schedule": schedule,
+                    "fileCount": len(files),
+                    "uploaded": 0,
+                    "posted": 0,
+                    "message": (
+                        "Accesso richiesto per "
+                        + ", ".join(labels)
+                        + ". Accedi nel browser, poi riprova. "
+                        + "Programmazione: "
+                        + date_str
+                        + " ore "
+                        + time_str
+                        + ". Nessun video è stato caricato."
+                    ),
+                },
+            )
+            return
+        resolved = resolve_bulk_export_files(files)
+        if not resolved:
+            self.send_json(
+                400,
+                {
+                    "ok": False,
+                    "started": False,
+                    "needsAccess": False,
+                    "uploaded": 0,
+                    "posted": 0,
+                    "error": "Nessun video esportato da pubblicare.",
+                },
+            )
+            return
+        state = bulk_get_state()
+        if state.get("running"):
+            self.send_json(
+                409,
+                {
+                    "ok": False,
+                    "started": False,
+                    "uploaded": state.get("uploaded") or 0,
+                    "posted": 0,
+                    "error": "Una pubblicazione programmata è già in corso.",
+                },
+            )
+            return
+        worker = threading.Thread(
+            target=run_bulk_publish_job,
+            args=(date_str, time_str, channels, resolved),
+            daemon=True,
+        )
+        worker.start()
+        self.send_json(
+            200,
+            {
+                "ok": True,
+                "started": True,
+                "needsAccess": False,
+                "loginConfirmed": True,
+                "channels": channels,
+                "date": date_str,
+                "time": time_str,
+                "schedule": schedule,
+                "fileCount": len(resolved),
+                "uploaded": 0,
+                "posted": 0,
+                "message": (
+                    "Pubblicazione programmata avviata per "
+                    + date_str
+                    + " ore "
+                    + time_str
+                    + " su "
+                    + ", ".join(self.CHANNEL_LABELS.get(channel, channel) for channel in channels)
+                    + "."
+                ),
+            },
+        )
 
     def export(self):
         ctype, _ = cgi.parse_header(self.headers.get("Content-Type", ""))

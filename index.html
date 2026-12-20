@@ -103,7 +103,15 @@
     overflow: visible;
     background: var(--chrome);
     border-bottom: 0.5px solid var(--line);
-    -webkit-app-region: drag;
+    -webkit-app-region: no-drag;
+  }
+  .header-drag-fill {
+    flex: 1 1 24px;
+    min-width: 8px;
+    align-self: stretch;
+  }
+  @supports (-webkit-app-region: drag) {
+    .header-drag-fill { -webkit-app-region: drag; }
   }
   .upper-deck { grid-area: upper-deck; }
   .lower-deck { grid-area: lower-deck; }
@@ -113,6 +121,8 @@
     align-items: center;
     gap: 8px;
     min-width: 0;
+    position: relative;
+    z-index: 2;
     -webkit-app-region: no-drag;
   }
   .header-left { flex: 0 1 auto; min-width: 0; }
@@ -201,6 +211,9 @@
     gap: 4px;
     padding-left: 10px;
     border-left: 0.5px solid rgba(255, 255, 255, 0.12);
+    position: relative;
+    z-index: 3;
+    -webkit-app-region: no-drag;
   }
   .layout-chip {
     display: inline-flex;
@@ -223,6 +236,7 @@
     display: inline-flex;
     align-items: center;
     gap: 2px;
+    -webkit-app-region: no-drag;
   }
   .chrome-icon-btn {
     width: 30px;
@@ -236,6 +250,7 @@
     align-items: center;
     justify-content: center;
     box-shadow: none;
+    -webkit-app-region: no-drag;
   }
   .chrome-icon-btn:hover {
     background: rgba(255, 255, 255, 0.08);
@@ -823,6 +838,97 @@
   .header-actions .primary { padding: 6px 14px; min-height: 28px; font-size: 12px; }
   body[data-mode="import"] .upper-deck .panel-source { box-shadow: inset 0 0 0 1px rgba(10, 132, 255, 0.25); }
   body[data-mode="export"] .panel-props { box-shadow: inset 0 0 0 1px rgba(10, 132, 255, 0.25); }
+  body[data-mode="publish"] .panel-props { box-shadow: inset 0 0 0 1px rgba(10, 132, 255, 0.25); }
+  .bulk-file-list {
+    max-height: 150px;
+    overflow: auto;
+    margin: 8px 0;
+    padding: 8px 10px;
+    background: var(--panel-2);
+    border-radius: 8px;
+    border: 0.5px solid var(--line);
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .bulk-file-list label.check { display: flex; margin: 3px 0; font-size: 12px; }
+  .bulk-file-list .bulk-empty { color: var(--muted); margin: 0; }
+  .bulk-channels { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+  .bulk-channel-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 8px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    background: var(--panel-2);
+    border: 0.5px solid var(--line);
+  }
+  .bulk-channel-row input[type="checkbox"] {
+    width: auto;
+    margin: 0;
+  }
+  .bulk-channel-name {
+    margin: 0;
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 510;
+    line-height: 1.3;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: visible;
+  }
+  .bulk-access-btn {
+    width: auto;
+    margin: 0;
+    padding: 4px 10px;
+    min-height: 26px;
+    font-size: 11px;
+    font-weight: 510;
+    white-space: nowrap;
+    text-align: center;
+    justify-self: end;
+    background: rgba(255, 255, 255, 0.08);
+    border: 0.5px solid rgba(255, 255, 255, 0.14);
+    color: var(--text);
+    border-radius: 7px;
+    box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.12), 0 1px 1px rgba(0, 0, 0, 0.25);
+    cursor: pointer;
+  }
+  .bulk-access-btn:hover { border-color: rgba(255, 255, 255, 0.28); }
+  .bulk-access-note { margin: 8px 0 0; font-size: 11px; line-height: 1.4; }
+  .bulk-channel-row.needs-access .bulk-access-btn {
+    border-color: rgba(255, 159, 10, 0.7);
+    background: rgba(255, 159, 10, 0.16);
+  }
+  .bulk-access-ask {
+    margin: 0 0 10px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: rgba(255, 159, 10, 0.12);
+    border: 0.5px solid rgba(255, 159, 10, 0.45);
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text);
+  }
+  .bulk-access-ask[hidden] { display: none; }
+  .bulk-access-ask strong { display: block; margin-bottom: 4px; }
+  .bulk-schedule-preview {
+    margin: 12px 0 10px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: rgba(10, 132, 255, 0.1);
+    border: 0.5px solid rgba(10, 132, 255, 0.28);
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  .bulk-schedule-preview h4 {
+    margin: 0 0 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .bulk-schedule-preview p { margin: 0; color: var(--muted); }
+  #bulkPublishBtn[disabled] { opacity: 0.5; cursor: not-allowed; }
   header.topbar, header.app-header { display: flex; }
   .keys {
     display: flex;
@@ -1316,6 +1422,17 @@
   }
   .stage.grain .grain { display: block; }
   #flash { z-index: 7; background: #fff; opacity: 0; }
+  #logoCoverEl {
+    position: absolute; z-index: 4; box-sizing: border-box; cursor: move;
+    background: #000; opacity: 1; pointer-events: auto;
+    outline: 1px dashed rgba(255, 255, 255, 0.75);
+  }
+  #logoCoverEl[hidden] { display: none !important; }
+  #logoCoverHandle {
+    position: absolute; right: -6px; bottom: -6px; width: 12px; height: 12px;
+    background: #fff; border-radius: 2px; cursor: nwse-resize;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
+  }
   #logoEl, #titleEl { position: absolute; z-index: 5; cursor: grab; user-select: none; }
   #logoEl { height: auto; filter: drop-shadow(0 2px 4px rgba(0,0,0,.5)); }
   #titleEl {
@@ -1351,6 +1468,7 @@
   .panel[hidden] { display: none !important; }
   label.slider, .field { display: block; margin: 8px 0; color: var(--muted); font-size: 12px; }
   label.slider input:not([type="range"]), .field input:not([type="range"]), .field select { width: 100%; margin-top: 4px; color: var(--text); }
+  .field input[type="checkbox"], .field input[type="radio"] { width: auto; margin-top: 0; flex-shrink: 0; }
   label.slider span[id] {
     font-variant-numeric: tabular-nums;
     color: rgba(235, 235, 240, 0.92);
@@ -1419,6 +1537,18 @@
     font-size: 11px;
     padding: 5px 6px;
   }
+  .cover-logo-title {
+    margin: 14px 0 4px;
+    font-size: 12px;
+    font-weight: 650;
+    letter-spacing: 0.02em;
+    color: var(--text);
+  }
+  #coverLogoBtn.on {
+    background: rgba(10, 132, 255, 0.24);
+    border-color: rgba(10, 132, 255, 0.7);
+    color: #fff;
+  }
   .confirm-copy { color: var(--caution); }
   #timeScroll { flex: 1; overflow: auto; position: relative; }
   #timeInner { position: relative; min-width: 100%; }
@@ -1484,6 +1614,182 @@
   body.razor .clip.video { cursor: crosshair; }
   body.razor .handle { cursor: ew-resize; }
   body.ios { padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  .theme-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-right: 2px;
+    padding: 5px 10px;
+    border: 0.5px solid rgba(255, 255, 255, 0.14);
+    border-radius: 7px;
+    background: rgba(255, 255, 255, 0.06);
+    color: rgba(235, 235, 240, 0.92);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.1);
+    -webkit-app-region: no-drag;
+    flex-shrink: 0;
+    position: relative;
+    z-index: 4;
+    cursor: pointer;
+  }
+  .theme-chip svg, .theme-chip span { pointer-events: none; }
+  .theme-chip:hover {
+    background: rgba(255, 255, 255, 0.1);
+    color: var(--text);
+    border-color: rgba(255, 255, 255, 0.22);
+  }
+  .theme-chip svg { display: block; opacity: 0.85; }
+  html[data-theme="light"] {
+    color-scheme: light;
+    --bg: #ebebef;
+    --panel: #ffffff;
+    --panel-2: rgba(0, 0, 0, 0.04);
+    --line: rgba(0, 0, 0, 0.11);
+    --text: #1c1c1e;
+    --muted: #636366;
+    --gold: #48484a;
+    --chrome: #f5f5f8;
+    --scroll-thumb: rgba(0, 0, 0, 0.2);
+    --scroll-thumb-hover: rgba(0, 0, 0, 0.3);
+    --scroll-track: rgba(0, 0, 0, 0.06);
+    --ui-track: rgba(0, 0, 0, 0.14);
+  }
+  html[data-theme="light"] *::-webkit-scrollbar-thumb {
+    background: linear-gradient(180deg, rgba(0, 0, 0, 0.18) 0%, rgba(0, 0, 0, 0.12) 100%);
+    border: 0.5px solid rgba(0, 0, 0, 0.08);
+    box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.4);
+  }
+  html[data-theme="light"] .mode-nav button.on { box-shadow: inset 0 -2px 0 #1c1c1e; }
+  html[data-theme="light"] .icon-btn { color: rgba(28, 28, 30, 0.82); }
+  html[data-theme="light"] .icon-btn:hover,
+  html[data-theme="light"] .chrome-icon-btn:hover { background: rgba(0, 0, 0, 0.06); }
+  html[data-theme="light"] .layout-chip,
+  html[data-theme="light"] .chrome-icon-btn { color: rgba(28, 28, 30, 0.78); }
+  html[data-theme="light"] .chrome-toolbar { border-left-color: rgba(0, 0, 0, 0.1); }
+  html[data-theme="light"] .panel-tabbar { background: rgba(0, 0, 0, 0.04); }
+  html[data-theme="light"] .source-stage { background: #d8d8de; border-color: var(--line); }
+  html[data-theme="light"] .program-transport { background: rgba(0, 0, 0, 0.04); }
+  html[data-theme="light"] .prop-section { border-bottom-color: rgba(0, 0, 0, 0.08); }
+  html[data-theme="light"] .meter-rail { background: #e8e8ed; }
+  html[data-theme="light"] .meter-col {
+    background: linear-gradient(180deg, #f0e4e4 0%, #e4e4e8 35%, #dcdce2 100%);
+    border-color: rgba(0, 0, 0, 0.08);
+  }
+  html[data-theme="light"] .limiter-control { border-top-color: rgba(0, 0, 0, 0.1); }
+  html[data-theme="light"] .track-label,
+  html[data-theme="light"] .label { background: #ececf0; }
+  html[data-theme="light"] .track-btns span,
+  html[data-theme="light"] .track-btns button.trk-mute { background: rgba(0, 0, 0, 0.06); }
+  html[data-theme="light"] label.slider.vol-slider {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.9) 0%, rgba(0, 0, 0, 0.04) 100%);
+    border-color: rgba(0, 0, 0, 0.1);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  }
+  html[data-theme="light"] label.slider.vol-slider span[id] {
+    color: var(--text);
+    background: rgba(0, 0, 0, 0.06);
+    border-color: rgba(0, 0, 0, 0.1);
+  }
+  html[data-theme="light"] .keys { background: #f0f0f4; }
+  html[data-theme="light"] #playBtn.transport-play { background: rgba(0, 0, 0, 0.08); }
+  html[data-theme="light"] .tools button,
+  html[data-theme="light"] .transport button,
+  html[data-theme="light"] .ghost,
+  html[data-theme="light"] .cmd,
+  html[data-theme="light"] .btn {
+    background: rgba(0, 0, 0, 0.05);
+    border-color: rgba(0, 0, 0, 0.12);
+    box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.65), 0 1px 1px rgba(0, 0, 0, 0.06);
+  }
+  html[data-theme="light"] .btn:hover,
+  html[data-theme="light"] .cmd:hover,
+  html[data-theme="light"] .ghost:hover,
+  html[data-theme="light"] .transport button:hover { border-color: rgba(0, 0, 0, 0.22); }
+  html[data-theme="light"] #snapBtn.on,
+  html[data-theme="light"] .ghost.on {
+    background: rgba(10, 132, 255, 0.16);
+    border-color: rgba(10, 132, 255, 0.45);
+    color: #0a4fbf;
+  }
+  html[data-theme="light"] .bin input,
+  html[data-theme="light"] .inspector input,
+  html[data-theme="light"] .inspector select,
+  html[data-theme="light"] #outputName,
+  html[data-theme="light"] .inspector-body input[type="text"],
+  html[data-theme="light"] .inspector-body input[type="number"] {
+    background: rgba(255, 255, 255, 0.92);
+    border-color: rgba(0, 0, 0, 0.14);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.06);
+  }
+  html[data-theme="light"] .bin-head,
+  html[data-theme="light"] .inspector-head { border-bottom-color: rgba(0, 0, 0, 0.08); }
+  html[data-theme="light"] .panel-section {
+    background: rgba(0, 0, 0, 0.03);
+    box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.08);
+  }
+  html[data-theme="light"] .import-linkrow input {
+    background: rgba(255, 255, 255, 0.92);
+    border-color: rgba(0, 0, 0, 0.14);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.06);
+  }
+  html[data-theme="light"] .monitor { background: #eaeaf0; }
+  html[data-theme="light"] .monitor-head { border-bottom-color: rgba(0, 0, 0, 0.08); }
+  html[data-theme="light"] #outputFormatSelect {
+    background: rgba(255, 255, 255, 0.95);
+    border-color: rgba(0, 0, 0, 0.14);
+  }
+  html[data-theme="light"] .format-badge {
+    color: #0a4fbf;
+    background: rgba(10, 132, 255, 0.12);
+    border-color: rgba(10, 132, 255, 0.28);
+  }
+  html[data-theme="light"] .looks {
+    background: rgba(255, 255, 255, 0.65);
+    border-top-color: rgba(0, 0, 0, 0.08);
+  }
+  html[data-theme="light"] #timeline { background: #f2f2f6; }
+  html[data-theme="light"] .segment {
+    background: rgba(0, 0, 0, 0.06);
+    box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.1), inset 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+  html[data-theme="light"] .segment button.on,
+  html[data-theme="light"] .tabs button.on,
+  html[data-theme="light"] .looks button.on {
+    background: rgba(10, 132, 255, 0.18);
+    color: var(--text);
+    box-shadow: inset 0 0 0 0.5px rgba(10, 132, 255, 0.32);
+  }
+  html[data-theme="light"] .row { border-bottom-color: rgba(0, 0, 0, 0.07); }
+  html[data-theme="light"] .lane { background: rgba(0, 0, 0, 0.04); }
+  html[data-theme="light"] .row.row-alt .lane { background: rgba(0, 0, 0, 0.02); }
+  html[data-theme="light"] .ruler.lane { background: rgba(242, 242, 246, 0.98); }
+  html[data-theme="light"] .tick { border-left-color: rgba(0, 0, 0, 0.12); }
+  html[data-theme="light"] label.slider span[id] { color: var(--text); }
+  html[data-theme="light"] .import-cta {
+    border-color: rgba(0, 0, 0, 0.14);
+    background: rgba(0, 0, 0, 0.05);
+    box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.7), 0 1px 2px rgba(0, 0, 0, 0.06);
+  }
+  html[data-theme="light"] .import-cta:hover {
+    border-color: rgba(0, 0, 0, 0.22);
+    background: rgba(0, 0, 0, 0.08);
+  }
+  html[data-theme="light"] .import-drop {
+    border-color: rgba(0, 0, 0, 0.16);
+    background: rgba(255, 255, 255, 0.55);
+  }
+  html[data-theme="light"] .theme-chip {
+    background: rgba(0, 0, 0, 0.05);
+    border-color: rgba(0, 0, 0, 0.12);
+    color: var(--text);
+    box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.75);
+  }
+  html[data-theme="light"] .theme-chip:hover {
+    background: rgba(0, 0, 0, 0.08);
+    border-color: rgba(0, 0, 0, 0.18);
+  }
   @media (max-width: 980px) {
     body { overflow: auto; }
     #app { height: auto; min-height: 100%; grid-template-rows: auto auto auto auto; }
@@ -1506,8 +1812,10 @@
         <button type="button" data-mode="import" id="modeImport">Importa</button>
         <button type="button" data-mode="edit" id="modeEdit" class="on">Modifica</button>
         <button type="button" data-mode="export" id="modeExport">Esporta</button>
+        <button type="button" data-mode="publish" id="modePublish">Pubblica</button>
       </nav>
     </div>
+    <div class="header-drag-fill" aria-hidden="true"></div>
     <div class="header-right">
       <div class="project-title-line">
         <input id="projectTitle" type="text" value="Senza titolo" spellcheck="false" aria-label="Titolo progetto">
@@ -1517,6 +1825,10 @@
         <button type="button" class="layout-chip" id="workspaceLayoutBtn" title="Layout montaggio">
           <span>MONTAGGIO</span>
           <svg width="18" height="14" viewBox="0 0 18 14" aria-hidden="true"><rect x="1" y="1.5" width="16" height="11" rx="1.5" stroke="currentColor" stroke-width="1.2" fill="none"/><path d="M11 1.5v11" stroke="currentColor" stroke-width="1.2"/></svg>
+        </button>
+        <button type="button" class="theme-chip" id="chromeTheme" title="Passa al tema chiaro" aria-label="Tema chiaro">
+          <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3.2" stroke="currentColor" stroke-width="1.2" fill="none"/><path d="M8 1.6v1.4M8 13v1.4M1.6 8h1.4M13 8h1.4M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>
+          <span id="chromeThemeLabel">Tema chiaro</span>
         </button>
         <div class="chrome-icons">
           <button type="button" class="chrome-icon-btn" id="chromeHistory" title="Annulla (⌘Z)" aria-label="Cronologia">
@@ -1665,6 +1977,9 @@
           <div class="vignette"></div>
           <div class="grain"></div>
           <div id="flash"></div>
+          <div id="logoCoverEl" hidden>
+            <div id="logoCoverHandle" title="Ridimensiona la copertura"></div>
+          </div>
           <img id="logoEl" alt="" hidden draggable="false">
           <div id="shapeLayer"></div>
           <div id="titleEl"></div>
@@ -1711,6 +2026,7 @@
           <button type="button" data-tab="audio">Audio</button>
           <button type="button" data-tab="text">Grafica essenziale</button>
           <button type="button" data-tab="export">Esporta</button>
+          <button type="button" data-tab="publish">Pubblica</button>
         </div>
       </div>
       <div class="inspector-body">
@@ -1917,6 +2233,71 @@
           <button type="button" class="primary" id="exportPanelBtn" style="width:100%;margin-top:10px;min-height:34px">Esporta video</button>
         </section>
       </div>
+      <div class="panel" data-panel="publish" hidden>
+        <section class="panel-section" aria-labelledby="bulkPublishHeading">
+          <h3 id="bulkPublishHeading">Pubblicazione multipla</h3>
+          <p class="note">Scegli i video, i canali social e data e ora di uscita. Il login si fa nel browser; ViceCut non chiede né salva password.</p>
+          <label class="field">Sorgente video
+            <div class="segment" id="bulkSourceSeg" role="group" aria-label="Sorgente per la pubblicazione">
+              <button type="button" data-value="exports" class="on">Clip esportate</button>
+              <button type="button" data-value="folder">Cartella sul disco</button>
+            </div>
+          </label>
+          <div class="stack" id="bulkFolderActions" hidden>
+            <button type="button" class="btn" id="bulkPickFolder">Scegli cartella…</button>
+            <p class="note" id="bulkFolderNote">Nessuna cartella scelta.</p>
+          </div>
+          <input type="file" id="bulkFolderInput" webkitdirectory directory multiple hidden>
+          <button type="button" class="ghost" id="bulkRefreshExports" style="width:100%;margin-bottom:6px">Aggiorna elenco clip</button>
+          <div class="bulk-file-list" id="bulkFileList" aria-live="polite">
+            <p class="bulk-empty">Carico le clip esportate…</p>
+          </div>
+          <div class="field">
+            <span>Canali</span>
+            <div class="bulk-channels" role="group" aria-label="Canali social">
+              <div class="bulk-channel-row">
+                <input type="checkbox" id="bulkChYoutube" data-channel="youtube" aria-labelledby="bulkChYoutubeLbl">
+                <label class="bulk-channel-name" id="bulkChYoutubeLbl" for="bulkChYoutube">YouTube</label>
+                <button type="button" class="bulk-access-btn" data-bulk-access="youtube" title="Apri l’accesso Google nel browser">Accedi</button>
+              </div>
+              <div class="bulk-channel-row">
+                <input type="checkbox" id="bulkChTiktok" data-channel="tiktok" aria-labelledby="bulkChTiktokLbl">
+                <label class="bulk-channel-name" id="bulkChTiktokLbl" for="bulkChTiktok">TikTok</label>
+                <button type="button" class="bulk-access-btn" data-bulk-access="tiktok" title="Apri TikTok nel browser">Accedi</button>
+              </div>
+              <div class="bulk-channel-row">
+                <input type="checkbox" id="bulkChInstagram" data-channel="instagram" aria-labelledby="bulkChInstagramLbl">
+                <label class="bulk-channel-name" id="bulkChInstagramLbl" for="bulkChInstagram">Instagram</label>
+                <button type="button" class="bulk-access-btn" data-bulk-access="instagram" title="Apri Instagram nel browser">Accedi</button>
+              </div>
+              <div class="bulk-channel-row">
+                <input type="checkbox" id="bulkChFacebook" data-channel="facebook" aria-labelledby="bulkChFacebookLbl">
+                <label class="bulk-channel-name" id="bulkChFacebookLbl" for="bulkChFacebook">Facebook</label>
+                <button type="button" class="bulk-access-btn" data-bulk-access="facebook" title="Apri Facebook nel browser">Accedi</button>
+              </div>
+            </div>
+            <p class="note bulk-access-note">Per ogni canale, premi «Accedi»: il login si fa nel browser, con il tuo account. ViceCut non chiede né salva password.</p>
+          </div>
+          <div class="pair">
+            <label class="field">Data di pubblicazione
+              <input type="date" id="bulkPublishDate" aria-label="Data di pubblicazione">
+            </label>
+            <label class="field">Ora di pubblicazione
+              <input type="time" id="bulkPublishTime" step="60" aria-label="Ora di pubblicazione">
+            </label>
+          </div>
+          <div class="bulk-schedule-preview" id="bulkSchedulePreview">
+            <h4>Riepilogo programmazione</h4>
+            <p id="bulkSchedulePreviewText">Imposta data, ora e almeno un canale.</p>
+          </div>
+          <div class="bulk-access-ask" id="bulkPublishAsk" hidden role="alert">
+            <strong>Accesso richiesto</strong>
+            <p id="bulkPublishAskText">Per pubblicare serve l’accesso nel browser. Nessun video è stato caricato.</p>
+          </div>
+          <button type="button" class="primary" id="bulkPublishBtn" style="width:100%;min-height:34px" disabled title="Scegli almeno un canale e imposta data e ora">Pubblica in programmazione</button>
+          <p class="note" id="bulkPublishHint">Scegli almeno un canale e imposta data e ora per attivare il comando.</p>
+        </section>
+      </div>
       <div class="meter" id="meter" hidden><div id="meterFill"></div></div>
       <p id="status"></p>
       <button id="revealBtn" class="ghost" type="button" hidden>Apri la cartella</button>
@@ -1960,6 +2341,28 @@
           <input id="useDefaultLogo" type="checkbox">
           <span>Logo sulla Scrivania: <span id="defaultLogoName"></span></span>
         </label>
+        <h3 class="cover-logo-title">Logo già nel video</h3>
+        <button id="coverLogoBtn" class="btn" type="button">Copri logo nel video</button>
+        <p class="note" id="coverLogoNote">Copre con un riquadro opaco un logo già impresso nel video. Poi puoi usare Scegli logo.</p>
+        <div id="coverLogoControls" hidden>
+          <label class="slider">Posizione X <span id="coverLogoXVal">2%</span>
+            <input id="coverLogoX" type="range" min="0" max="95" step="0.5" value="2">
+          </label>
+          <label class="slider">Posizione Y <span id="coverLogoYVal">2%</span>
+            <input id="coverLogoY" type="range" min="0" max="95" step="0.5" value="2">
+          </label>
+          <label class="slider">Larghezza <span id="coverLogoWVal">18%</span>
+            <input id="coverLogoW" type="range" min="4" max="80" step="0.5" value="18">
+          </label>
+          <label class="slider">Altezza <span id="coverLogoHVal">12%</span>
+            <input id="coverLogoH" type="range" min="4" max="80" step="0.5" value="12">
+          </label>
+          <label class="field">Colore copertura
+            <input id="coverLogoColor" type="color" value="#000000">
+          </label>
+          <p class="note">Trascina il riquadro sull'anteprima e usa l'angolo per ridimensionarlo. La copertura resta anche in esportazione. Il logo nuovo sta sopra.</p>
+          <button id="clearCoverLogoBtn" class="btn" type="button">Togli copertura</button>
+        </div>
       </section>
       <section class="block">
         <h2>Musica</h2>
@@ -2131,6 +2534,82 @@
 </div>
 <audio id="musicEl" preload="auto"></audio>
 <script>
+const UI_THEME_KEY = "vicecut-theme";
+function normalizeUiTheme(value) {
+  return value === "light" ? "light" : "dark";
+}
+function currentUiTheme() {
+  return document.documentElement.dataset.theme === "light" ? "light" : "dark";
+}
+function applyUiTheme(theme) {
+  const t = normalizeUiTheme(theme);
+  if (t === "light") document.documentElement.dataset.theme = "light";
+  else delete document.documentElement.dataset.theme;
+  syncThemeChrome();
+}
+function syncThemeChrome() {
+  const light = currentUiTheme() === "light";
+  const label = document.getElementById("chromeThemeLabel");
+  const btn = document.getElementById("chromeTheme");
+  const nextLabel = light ? "Tema scuro" : "Tema chiaro";
+  if (label) label.textContent = nextLabel;
+  if (btn) {
+    btn.title = light ? "Passa al tema scuro" : "Passa al tema chiaro";
+    btn.setAttribute("aria-label", nextLabel);
+  }
+}
+function notifyNativeUiTheme(theme) {
+  const t = normalizeUiTheme(theme);
+  try {
+    const bridge = window.webkit && window.webkit.messageHandlers;
+    if (bridge && bridge.vicecutTheme) bridge.vicecutTheme.postMessage({ theme: t });
+  } catch (_) {}
+}
+async function persistUiTheme(theme) {
+  const t = normalizeUiTheme(theme);
+  notifyNativeUiTheme(t);
+  try { localStorage.setItem(UI_THEME_KEY, t); } catch (_) {}
+  try {
+    await fetch("/api/ui-prefs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ theme: t }),
+    });
+  } catch (_) {}
+}
+function toggleUiTheme() {
+  const next = currentUiTheme() === "light" ? "dark" : "light";
+  applyUiTheme(next);
+  void persistUiTheme(next);
+}
+function bindThemeToggle() {
+  const btn = document.getElementById("chromeTheme");
+  if (!btn || btn.dataset.bound === "1") return;
+  btn.dataset.bound = "1";
+  const onThemeToggle = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    toggleUiTheme();
+  };
+  btn.addEventListener("click", onThemeToggle);
+}
+async function initUiTheme() {
+  let theme = normalizeUiTheme(currentUiTheme());
+  try {
+    const response = await fetch("/api/ui-prefs", { cache: "no-store" });
+    const data = await response.json();
+    if (data && (data.theme === "light" || data.theme === "dark")) theme = data.theme;
+  } catch (_) {
+    try {
+      const stored = localStorage.getItem(UI_THEME_KEY);
+      if (stored === "light" || stored === "dark") theme = stored;
+    } catch (_) {}
+  }
+  applyUiTheme(theme);
+  notifyNativeUiTheme(theme);
+}
+bindThemeToggle();
+void initUiTheme();
 const LABEL = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--label")) || 132;
 const LOGO_MARGIN = 0.03;
 const OUTPUT_PRESETS = {
@@ -2200,7 +2679,8 @@ const edit = {
   quality: "high", exportScope: "social", container: "mp4", canvasW: 0, canvasH: 0,
   effects: { vignette: false, sharp: false, grain: false, cinema: false, glitch: false, flash: false, stabilize: false, blur: false },
   useDefaultLogo: false, useDefaultMusic: false,
-  markIn: null, markOut: null
+  markIn: null, markOut: null,
+  coverLogo: false, coverLogoX: 0.02, coverLogoY: 0.02, coverLogoW: 0.18, coverLogoH: 0.12, coverLogoColor: "#000000"
 };
 let captions = [];
 let texts = [];
@@ -2492,6 +2972,7 @@ function restore(raw) {
   if (edit.gradeGain == null) edit.gradeGain = 0;
   if (edit.gradeTemp == null) edit.gradeTemp = 0;
   if (edit.gradeTint == null) edit.gradeTint = 0;
+  normalizeCoverLogo();
   writeFields();
   renderClips();
   syncMedia(true);
@@ -3008,12 +3489,94 @@ function applyLogoCorner(corner) {
   layoutOverlays();
   scheduleSessionSave();
 }
+function clampCover(value, lo, hi, fallback) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(lo, Math.min(hi, n));
+}
+function normalizeCoverLogo() {
+  edit.coverLogo = edit.coverLogo === true;
+  edit.coverLogoX = clampCover(edit.coverLogoX, 0, 0.95, 0.02);
+  edit.coverLogoY = clampCover(edit.coverLogoY, 0, 0.95, 0.02);
+  edit.coverLogoW = clampCover(edit.coverLogoW, 0.04, 0.8, 0.18);
+  edit.coverLogoH = clampCover(edit.coverLogoH, 0.04, 0.8, 0.12);
+  if (edit.coverLogoX + edit.coverLogoW > 1) edit.coverLogoW = Math.max(0.04, 1 - edit.coverLogoX);
+  if (edit.coverLogoY + edit.coverLogoH > 1) edit.coverLogoH = Math.max(0.04, 1 - edit.coverLogoY);
+  const color = String(edit.coverLogoColor || "#000000");
+  edit.coverLogoColor = /^#[0-9a-fA-F]{6}$/.test(color) ? color : "#000000";
+}
+function coverLogoColorValue() {
+  normalizeCoverLogo();
+  return edit.coverLogoColor || "#000000";
+}
+function syncCoverLogoUi() {
+  normalizeCoverLogo();
+  const on = edit.coverLogo === true;
+  const btn = document.getElementById("coverLogoBtn");
+  const note = document.getElementById("coverLogoNote");
+  const controls = document.getElementById("coverLogoControls");
+  if (btn) {
+    btn.classList.toggle("on", on);
+    btn.textContent = on ? "Logo nel video coperto" : "Copri logo nel video";
+  }
+  if (note) {
+    note.textContent = on
+      ? "Copertura opaca attiva. Trascina il riquadro sul logo vecchio, poi usa Scegli logo."
+      : "Copre con un riquadro opaco un logo già impresso nel video. Poi puoi usare Scegli logo.";
+  }
+  if (controls) controls.hidden = !on;
+  const setVal = (id, value) => {
+    const el = document.getElementById(id);
+    if (el && document.activeElement !== el) el.value = String(value);
+  };
+  setVal("coverLogoX", Math.round(edit.coverLogoX * 1000) / 10);
+  setVal("coverLogoY", Math.round(edit.coverLogoY * 1000) / 10);
+  setVal("coverLogoW", Math.round(edit.coverLogoW * 1000) / 10);
+  setVal("coverLogoH", Math.round(edit.coverLogoH * 1000) / 10);
+  const colorEl = document.getElementById("coverLogoColor");
+  if (colorEl && document.activeElement !== colorEl) colorEl.value = coverLogoColorValue();
+  const labels = [
+    ["coverLogoXVal", edit.coverLogoX],
+    ["coverLogoYVal", edit.coverLogoY],
+    ["coverLogoWVal", edit.coverLogoW],
+    ["coverLogoHVal", edit.coverLogoH]
+  ];
+  labels.forEach(([id, value]) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = comma(value * 100, 1) + "%";
+  });
+}
+function layoutLogoCover() {
+  const cover = document.getElementById("logoCoverEl");
+  if (!cover) return;
+  normalizeCoverLogo();
+  cover.hidden = edit.coverLogo !== true;
+  if (cover.hidden) return;
+  cover.style.left = (edit.coverLogoX * 100) + "%";
+  cover.style.top = (edit.coverLogoY * 100) + "%";
+  cover.style.width = (edit.coverLogoW * 100) + "%";
+  cover.style.height = (edit.coverLogoH * 100) + "%";
+  cover.style.background = coverLogoColorValue();
+  cover.style.opacity = "1";
+}
+function readCoverLogoFields() {
+  const x = document.getElementById("coverLogoX");
+  if (!x) return;
+  edit.coverLogoX = Number(x.value) / 100;
+  edit.coverLogoY = Number(document.getElementById("coverLogoY").value) / 100;
+  edit.coverLogoW = Number(document.getElementById("coverLogoW").value) / 100;
+  edit.coverLogoH = Number(document.getElementById("coverLogoH").value) / 100;
+  edit.coverLogoColor = document.getElementById("coverLogoColor").value || "#000000";
+  normalizeCoverLogo();
+}
 function layoutOverlays() {
   reflowLogoCornerIfPinned();
   const height = stage.clientHeight || 1;
   logoEl.style.left = (edit.logoX * 100) + "%";
   logoEl.style.top = (edit.logoY * 100) + "%";
   logoEl.style.width = (edit.logoW * 100) + "%";
+  layoutLogoCover();
+  syncCoverLogoUi();
   const live = activeText();
   const x = live ? live.x : edit.textX;
   const y = live ? live.y : edit.textY;
@@ -3608,7 +4171,7 @@ function updateMusic() {
     }
     applyAudioLevels();
     ensureMusicClip(false);
-    renderClips();
+    renderClips({ skipLook: true });
     refreshNotes();
     syncMusicPlayback(true);
     return;
@@ -3659,13 +4222,13 @@ function updateMusic() {
       const maxEnd = Math.min(sequenceSource() || mdur, musicClip.start + Math.max(0.2, mdur - musicClip.srcIn));
       musicClip.end = Math.max(musicClip.start + 0.1, Math.min(musicClip.end, maxEnd));
     }
-    renderClips();
+    renderClips({ skipLook: true });
     scheduleSessionSave();
   };
   if (!musicKey) {
     musicClip = null;
     musicClips = [];
-    renderClips();
+    renderClips({ skipLook: true });
     refreshNotes();
     return;
   }
@@ -3707,7 +4270,8 @@ function addClip(lane, className, left, width, label, id, hooks) {
   }
   lane.append(el);
 }
-function renderClips() {
+function renderClips(opts) {
+  const skipLook = opts && opts.skipLook;
   const total = sequenceSource();
   const width = laneWidth();
   Object.values(lanes).forEach((lane) => {
@@ -3807,7 +4371,7 @@ function renderClips() {
   });
   renderPlayhead();
   syncClipFields();
-  applyLook();
+  if (!skipLook) applyLook();
   refreshProjectBin();
 }
 function renderPlayhead() {
@@ -4523,6 +5087,10 @@ function projectBody() {
     logoX: edit.logoX, logoY: edit.logoY, logoW: edit.logoW, logoCorner: edit.logoCorner || "br",
     logoAspect: logoEl.hidden ? 0 : (logoEl.naturalHeight || 1) / (logoEl.naturalWidth || 1),
     useDefaultLogo: edit.useDefaultLogo && !document.getElementById("logoFile").files[0],
+    coverLogo: edit.coverLogo === true,
+    coverLogoX: edit.coverLogoX, coverLogoY: edit.coverLogoY,
+    coverLogoW: edit.coverLogoW, coverLogoH: edit.coverLogoH,
+    coverLogoColor: String(edit.coverLogoColor || "#000000").replace("#", ""),
     trimStart: pieces[0] ? pieces[0].start : 0,
     trimEnd: pieces[0] ? pieces[0].end : null,
     text: edit.text, textX: edit.textX, textY: edit.textY, textSize: edit.textSize,
@@ -4673,7 +5241,13 @@ function setAppMode(mode) {
   });
   if (mode === "export") {
     const tab = document.querySelector('#tabs button[data-tab="export"]');
-    if (tab) tab.click();
+    if (tab && !tab.classList.contains("on")) tab.click();
+  }
+  if (mode === "publish") {
+    const tab = document.querySelector('#tabs button[data-tab="publish"]');
+    if (tab && !tab.classList.contains("on")) tab.click();
+    void refreshBulkExportClips();
+    updateBulkSchedulePreview();
   }
   if (mode === "import") {
     const tab = document.querySelector('#sourceTabs button[data-source-tab="source"]');
@@ -4728,6 +5302,16 @@ document.getElementById("tabs").onclick = (event) => {
   document.querySelectorAll("#transformSection, #cropSection").forEach((section) => {
     section.hidden = !showTransform;
   });
+  if (btn.dataset.tab === "publish" || btn.dataset.tab === "export") {
+    document.body.dataset.mode = btn.dataset.tab;
+    document.querySelectorAll(".mode-nav button").forEach((item) => {
+      item.classList.toggle("on", item.dataset.mode === btn.dataset.tab);
+    });
+    if (btn.dataset.tab === "publish") {
+      void refreshBulkExportClips();
+      updateBulkSchedulePreview();
+    }
+  }
 };
 document.getElementById("sourceTabs").onclick = (event) => {
   const btn = event.target.closest("button");
@@ -4764,6 +5348,15 @@ function setPreviewMuted(muted) {
 }
 document.getElementById("chromeHome").onclick = () => setAppMode("edit");
 document.getElementById("workspaceLayoutBtn").onclick = () => setAppMode("edit");
+document.addEventListener("keydown", (e) => {
+  if (!e.metaKey && !e.ctrlKey) return;
+  if (!e.shiftKey || e.altKey) return;
+  if (e.key.toLowerCase() !== "l") return;
+  const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : "";
+  if (tag === "input" || tag === "textarea" || (e.target && e.target.isContentEditable)) return;
+  e.preventDefault();
+  toggleUiTheme();
+});
 document.getElementById("chromeHistory").onclick = () => undo();
 document.getElementById("chromeShare").onclick = () => {
   const reveal = document.getElementById("revealBtn");
@@ -5163,6 +5756,7 @@ function ingestProjectDocumentInner(doc, okMessage) {
     edit.limiterCeiling = LIMITER_CEILING_DEFAULT;
   }
   if (!edit.logoCorner) edit.logoCorner = activeLogoCornerUi();
+  normalizeCoverLogo();
   document.getElementById("sourceUrl").value = doc.sourceUrl || "";
   document.getElementById("outputName").value = doc.outputName || "nightinvice.mp4";
   const projectTitle = document.getElementById("projectTitle");
@@ -5249,6 +5843,12 @@ function startNewVideo() {
   edit.markIn = null;
   edit.markOut = null;
   edit.text = "";
+  edit.coverLogo = false;
+  edit.coverLogoX = 0.02;
+  edit.coverLogoY = 0.02;
+  edit.coverLogoW = 0.18;
+  edit.coverLogoH = 0.12;
+  edit.coverLogoColor = "#000000";
   history = [];
   future = [];
   vid.removeAttribute("src");
@@ -5392,6 +5992,90 @@ document.getElementById("localFileDrop").onclick = openVideoFilePicker;
 })();
 document.getElementById("sourceUrl").addEventListener("input", refreshVideoImport);
 document.getElementById("pickLogo").onclick = () => document.getElementById("logoFile").click();
+document.getElementById("coverLogoBtn").onclick = () => {
+  remember();
+  edit.coverLogo = true;
+  normalizeCoverLogo();
+  applyLook();
+  scheduleSessionSave();
+  setStatus("Copertura logo attiva. Trascina il riquadro sul logo già nel video.", "ok");
+};
+document.getElementById("clearCoverLogoBtn").onclick = () => {
+  remember();
+  edit.coverLogo = false;
+  applyLook();
+  scheduleSessionSave();
+  setStatus("Copertura logo tolta.", "ok");
+};
+["coverLogoX", "coverLogoY", "coverLogoW", "coverLogoH"].forEach((id) => {
+  const el = document.getElementById(id);
+  el.addEventListener("pointerdown", remember);
+  el.addEventListener("input", () => {
+    readCoverLogoFields();
+    layoutLogoCover();
+    syncCoverLogoUi();
+    scheduleSessionSave();
+  });
+});
+document.getElementById("coverLogoColor").addEventListener("input", () => {
+  readCoverLogoFields();
+  layoutLogoCover();
+  scheduleSessionSave();
+});
+(function wireLogoCoverDrag() {
+  const cover = document.getElementById("logoCoverEl");
+  const handle = document.getElementById("logoCoverHandle");
+  if (!cover || !handle) return;
+  cover.addEventListener("pointerdown", (event) => {
+    if (event.target === handle) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const rect = stage.getBoundingClientRect();
+    const origin = { x: edit.coverLogoX, y: edit.coverLogoY };
+    const startX = event.clientX;
+    const startY = event.clientY;
+    let remembered = false;
+    function move(ev) {
+      if (!remembered) { remember(); remembered = true; }
+      edit.coverLogoX = origin.x + (ev.clientX - startX) / rect.width;
+      edit.coverLogoY = origin.y + (ev.clientY - startY) / rect.height;
+      normalizeCoverLogo();
+      layoutLogoCover();
+      syncCoverLogoUi();
+    }
+    function up() {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      scheduleSessionSave();
+    }
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  });
+  handle.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const rect = stage.getBoundingClientRect();
+    const origin = { w: edit.coverLogoW, h: edit.coverLogoH };
+    const startX = event.clientX;
+    const startY = event.clientY;
+    let remembered = false;
+    function move(ev) {
+      if (!remembered) { remember(); remembered = true; }
+      edit.coverLogoW = origin.w + (ev.clientX - startX) / rect.width;
+      edit.coverLogoH = origin.h + (ev.clientY - startY) / rect.height;
+      normalizeCoverLogo();
+      layoutLogoCover();
+      syncCoverLogoUi();
+    }
+    function up() {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      scheduleSessionSave();
+    }
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  });
+})();
 document.getElementById("logoCornerSeg").addEventListener("click", (event) => {
   const btn = event.target.closest("button[data-corner]");
   if (!btn) return;
@@ -6217,6 +6901,396 @@ fetch("/api/defaults").then((response) => response.json()).then((data) => {
     }
   });
 }).catch(() => applyLook());
+const BULK_PUBLISH_KEY = "vicecut-bulk-publish";
+const BULK_CHANNEL_LABELS = {
+  youtube: "YouTube",
+  tiktok: "TikTok",
+  instagram: "Instagram",
+  facebook: "Facebook",
+};
+const BULK_CHANNEL_ACCESS_IDS = ["youtube", "tiktok", "instagram", "facebook"];
+async function openBulkChannelAccess(channel) {
+  if (!BULK_CHANNEL_ACCESS_IDS.includes(channel)) return;
+  try {
+    const response = await fetch("/api/channel-access", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ channel }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      setStatus(data.error || "Non riesco ad aprire il browser.", "bad");
+      return;
+    }
+    setStatus("Aperto " + (BULK_CHANNEL_LABELS[channel] || channel) + " nel browser. Accedi lì, poi torna qui.", "ok");
+  } catch (_) {
+    setStatus("Non riesco ad aprire il browser.", "bad");
+  }
+}
+const bulkVideoExts = new Set(["mp4", "mov", "m4v", "webm", "mkv", "avi"]);
+let bulkSourceMode = "exports";
+let bulkExportFiles = [];
+let bulkFolderFiles = [];
+let bulkFolderLabel = "";
+
+function defaultBulkScheduleDate() {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+function defaultBulkScheduleTime() {
+  const d = new Date();
+  d.setMinutes(Math.ceil((d.getMinutes() + 5) / 15) * 15, 0, 0);
+  return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+}
+function readBulkPublishPrefs() {
+  try {
+    const raw = localStorage.getItem(BULK_PUBLISH_KEY);
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    return data && typeof data === "object" ? data : null;
+  } catch (_) {
+    return null;
+  }
+}
+function persistBulkPublishPrefs() {
+  const channels = bulkSelectedChannels();
+  const payload = {
+    source: bulkSourceMode,
+    date: document.getElementById("bulkPublishDate")?.value || "",
+    time: document.getElementById("bulkPublishTime")?.value || "",
+    channels,
+    folderLabel: bulkFolderLabel || "",
+  };
+  try { localStorage.setItem(BULK_PUBLISH_KEY, JSON.stringify(payload)); } catch (_) {}
+  void fetch("/api/ui-prefs", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      theme: currentUiTheme(),
+      bulkPublish: payload,
+    }),
+  }).catch(() => {});
+}
+function bulkSelectedChannels() {
+  return ["youtube", "tiktok", "instagram", "facebook"].filter((id) => {
+    const el = document.getElementById("bulkCh" + id.charAt(0).toUpperCase() + id.slice(1));
+    return el && el.checked;
+  });
+}
+function bulkActiveFileRows() {
+  return bulkSourceMode === "folder" ? bulkFolderFiles : bulkExportFiles;
+}
+function bulkSelectedFileCount() {
+  const list = document.getElementById("bulkFileList");
+  if (!list) return 0;
+  return list.querySelectorAll('input[type="checkbox"][data-bulk-file]:checked').length;
+}
+function formatBulkScheduleIt(dateStr, timeStr) {
+  if (!dateStr || !timeStr) return "";
+  const parsed = new Date(dateStr + "T" + timeStr + ":00");
+  if (Number.isNaN(parsed.getTime())) return dateStr + " ore " + timeStr;
+  return parsed.toLocaleString("it-IT", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+function bulkPublishReady() {
+  const dateStr = document.getElementById("bulkPublishDate")?.value || "";
+  const timeStr = document.getElementById("bulkPublishTime")?.value || "";
+  return Boolean(dateStr && timeStr && bulkSelectedChannels().length);
+}
+function bulkSelectedFileNames() {
+  const list = document.getElementById("bulkFileList");
+  const rows = bulkActiveFileRows();
+  if (!list) return [];
+  return Array.from(list.querySelectorAll('input[type="checkbox"][data-bulk-file]:checked')).map((input) => {
+    const index = Number(String(input.id || "").replace("bulkFile", ""));
+    const row = rows[index];
+    return (row && (row.name || row.path)) || input.parentElement?.textContent?.trim() || "";
+  }).filter(Boolean);
+}
+function setBulkChannelAccessMarks(channels) {
+  const needed = new Set(channels || []);
+  document.querySelectorAll(".bulk-channel-row").forEach((row) => {
+    const channel = row.querySelector("[data-channel]")?.getAttribute("data-channel")
+      || row.querySelector("[data-bulk-access]")?.getAttribute("data-bulk-access");
+    row.classList.toggle("needs-access", Boolean(channel && needed.has(channel)));
+  });
+}
+function hideBulkPublishAsk() {
+  const ask = document.getElementById("bulkPublishAsk");
+  if (ask) ask.hidden = true;
+  setBulkChannelAccessMarks([]);
+}
+function showBulkPublishAsk(data) {
+  const ask = document.getElementById("bulkPublishAsk");
+  const text = document.getElementById("bulkPublishAskText");
+  const hint = document.getElementById("bulkPublishHint");
+  const channels = Array.isArray(data && data.needsAccessChannels) ? data.needsAccessChannels : bulkSelectedChannels();
+  const labels = channels.map((id) => BULK_CHANNEL_LABELS[id] || id);
+  const dateStr = (data && data.date) || document.getElementById("bulkPublishDate")?.value || "";
+  const timeStr = (data && data.time) || document.getElementById("bulkPublishTime")?.value || "";
+  const when = formatBulkScheduleIt(dateStr, timeStr) || (dateStr + " ore " + timeStr);
+  const message = (data && data.message)
+    || ("Accesso richiesto per " + labels.join(", ") + ". Accedi nel browser. Programmazione: " + when + ". Nessun video è stato caricato.");
+  if (text) text.textContent = message;
+  if (ask) ask.hidden = false;
+  if (hint) hint.textContent = "Premi Accedi sul canale, completa il login nel browser, poi riprova. ViceCut non chiede né salva password.";
+  setBulkChannelAccessMarks(channels);
+  setStatus(message, "bad");
+}
+function updateBulkSchedulePreview() {
+  const textEl = document.getElementById("bulkSchedulePreviewText");
+  const btn = document.getElementById("bulkPublishBtn");
+  const hint = document.getElementById("bulkPublishHint");
+  if (!textEl) return;
+  const dateStr = document.getElementById("bulkPublishDate")?.value || "";
+  const timeStr = document.getElementById("bulkPublishTime")?.value || "";
+  const channels = bulkSelectedChannels();
+  const files = bulkSelectedFileCount();
+  const sourceLabel = bulkSourceMode === "folder"
+    ? (bulkFolderLabel ? "Cartella: " + bulkFolderLabel : "Cartella sul disco")
+    : "Clip esportate";
+  const parts = [];
+  if (dateStr && timeStr) parts.push(formatBulkScheduleIt(dateStr, timeStr));
+  else parts.push("Data e ora da impostare");
+  if (channels.length) parts.push("Canali: " + channels.map((c) => BULK_CHANNEL_LABELS[c]).join(", "));
+  else parts.push("Nessun canale selezionato");
+  parts.push(files + " video · " + sourceLabel);
+  textEl.textContent = parts.join(" · ");
+  const ready = bulkPublishReady();
+  if (btn) {
+    btn.disabled = !ready;
+    btn.title = ready
+      ? "Avvia la pubblicazione programmata sui canali scelti"
+      : "Scegli almeno un canale e imposta data e ora";
+  }
+  const ask = document.getElementById("bulkPublishAsk");
+  if (hint && !(ask && !ask.hidden)) {
+    hint.textContent = ready
+      ? "Il comando è attivo. Se l’accesso è confermato, parte la programmazione. Se manca, ViceCut chiede di accedere nel browser e non carica video."
+      : "Scegli almeno un canale e imposta data e ora per attivare il comando.";
+  }
+  persistBulkPublishPrefs();
+}
+async function pollBulkPublishStatus() {
+  for (let i = 0; i < 120; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    try {
+      const response = await fetch("/api/bulk-publish", { cache: "no-store" });
+      const data = await response.json().catch(() => ({}));
+      if (data && data.needsAccess) {
+        showBulkPublishAsk(data);
+        return;
+      }
+      if (data && data.message) setStatus(data.message, data.ok ? "ok" : (data.running ? "ok" : "bad"));
+      if (!data || !data.running) return;
+    } catch (_) {
+      return;
+    }
+  }
+}
+async function startBulkPublish() {
+  hideBulkPublishAsk();
+  const dateStr = document.getElementById("bulkPublishDate")?.value || "";
+  const timeStr = document.getElementById("bulkPublishTime")?.value || "";
+  const channels = bulkSelectedChannels();
+  if (!dateStr || !timeStr || !channels.length) {
+    setStatus("Scegli almeno un canale e imposta data e ora di pubblicazione.", "bad");
+    updateBulkSchedulePreview();
+    return;
+  }
+  const btn = document.getElementById("bulkPublishBtn");
+  if (btn) btn.disabled = true;
+  try {
+    const response = await fetch("/api/bulk-publish", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        date: dateStr,
+        time: timeStr,
+        channels,
+        files: bulkSelectedFileNames(),
+        source: bulkSourceMode,
+      }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (data && data.needsAccess) {
+      showBulkPublishAsk(data);
+      return;
+    }
+    if (!response.ok || !data.ok) {
+      setStatus((data && (data.error || data.message)) || "Pubblicazione interrotta. Nessun video è stato caricato.", "bad");
+      return;
+    }
+    setStatus(data.message || ("Pubblicazione programmata avviata per " + formatBulkScheduleIt(dateStr, timeStr) + "."), "ok");
+    void pollBulkPublishStatus();
+  } catch (_) {
+    setStatus("Non riesco ad avviare la pubblicazione. Nessun video è stato caricato.", "bad");
+  } finally {
+    updateBulkSchedulePreview();
+  }
+}
+function renderBulkFileList() {
+  const list = document.getElementById("bulkFileList");
+  if (!list) return;
+  const rows = bulkActiveFileRows();
+  if (!rows.length) {
+    const empty = bulkSourceMode === "folder"
+      ? "Scegli una cartella con file video."
+      : "Nessuna clip in exports. Esporta prima i video dalla scheda Esporta.";
+    list.innerHTML = '<p class="bulk-empty">' + empty + "</p>";
+    updateBulkSchedulePreview();
+    return;
+  }
+  list.innerHTML = rows.map((row, index) => {
+    const id = "bulkFile" + index;
+    const name = row.name || row.path || "video";
+    return '<label class="check" for="' + id + '"><input type="checkbox" id="' + id + '" data-bulk-file checked> ' + escapeHtml(name) + "</label>";
+  }).join("");
+  list.querySelectorAll("input[data-bulk-file]").forEach((input) => {
+    input.addEventListener("change", updateBulkSchedulePreview);
+  });
+  updateBulkSchedulePreview();
+}
+function escapeHtml(text) {
+  return String(text)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+async function refreshBulkExportClips() {
+  if (bulkSourceMode !== "exports") return;
+  const list = document.getElementById("bulkFileList");
+  if (list) list.innerHTML = '<p class="bulk-empty">Carico le clip esportate…</p>';
+  try {
+    const response = await fetch("/api/export-clips", { cache: "no-store" });
+    const data = await response.json();
+    bulkExportFiles = Array.isArray(data.files) ? data.files : [];
+    renderBulkFileList();
+  } catch (_) {
+    bulkExportFiles = [];
+    if (list) list.innerHTML = '<p class="bulk-empty">Non riesco a leggere le clip esportate.</p>';
+    updateBulkSchedulePreview();
+  }
+}
+function setBulkSourceMode(mode) {
+  bulkSourceMode = mode === "folder" ? "folder" : "exports";
+  const folderActions = document.getElementById("bulkFolderActions");
+  const refreshBtn = document.getElementById("bulkRefreshExports");
+  if (folderActions) folderActions.hidden = bulkSourceMode !== "folder";
+  if (refreshBtn) refreshBtn.hidden = bulkSourceMode === "folder";
+  document.querySelectorAll("#bulkSourceSeg button").forEach((btn) => {
+    btn.classList.toggle("on", btn.dataset.value === bulkSourceMode);
+  });
+  if (bulkSourceMode === "exports") void refreshBulkExportClips();
+  else renderBulkFileList();
+  updateBulkSchedulePreview();
+}
+function bindBulkPublishUi() {
+  const prefs = readBulkPublishPrefs();
+  const dateEl = document.getElementById("bulkPublishDate");
+  const timeEl = document.getElementById("bulkPublishTime");
+  if (dateEl && !dateEl.value) dateEl.value = (prefs && prefs.date) || defaultBulkScheduleDate();
+  if (timeEl && !timeEl.value) timeEl.value = (prefs && prefs.time) || defaultBulkScheduleTime();
+  if (prefs && Array.isArray(prefs.channels)) {
+    prefs.channels.forEach((id) => {
+      const el = document.getElementById("bulkCh" + id.charAt(0).toUpperCase() + id.slice(1));
+      if (el) el.checked = true;
+    });
+  }
+  if (prefs && prefs.source === "folder") setBulkSourceMode("folder");
+  if (prefs && prefs.folderLabel) {
+    bulkFolderLabel = prefs.folderLabel;
+    const note = document.getElementById("bulkFolderNote");
+    if (note) note.textContent = "Ultima cartella: " + prefs.folderLabel;
+  }
+  document.getElementById("bulkSourceSeg")?.addEventListener("click", (event) => {
+    const btn = event.target.closest("button[data-value]");
+    if (!btn) return;
+    setBulkSourceMode(btn.dataset.value);
+  });
+  document.getElementById("bulkRefreshExports")?.addEventListener("click", () => void refreshBulkExportClips());
+  document.getElementById("bulkPickFolder")?.addEventListener("click", () => document.getElementById("bulkFolderInput")?.click());
+  document.getElementById("bulkFolderInput")?.addEventListener("change", () => {
+    const input = document.getElementById("bulkFolderInput");
+    const files = Array.from(input?.files || []);
+    const videos = files.filter((file) => bulkVideoExts.has((file.name.split(".").pop() || "").toLowerCase()));
+    bulkFolderFiles = videos.map((file) => ({ name: file.webkitRelativePath || file.name, path: file.name }));
+    const first = videos[0];
+    if (first && first.webkitRelativePath) {
+      bulkFolderLabel = first.webkitRelativePath.split("/")[0] || first.name;
+    } else bulkFolderLabel = videos.length ? (videos.length + " file") : "";
+    const note = document.getElementById("bulkFolderNote");
+    if (note) {
+      note.textContent = bulkFolderLabel
+        ? bulkFolderLabel + " — " + videos.length + " video"
+        : "Nessun video in questa cartella.";
+    }
+    renderBulkFileList();
+    if (input) input.value = "";
+  });
+  ["bulkPublishDate", "bulkPublishTime"].forEach((id) => {
+    document.getElementById(id)?.addEventListener("change", () => {
+      hideBulkPublishAsk();
+      updateBulkSchedulePreview();
+    });
+    document.getElementById(id)?.addEventListener("input", () => {
+      hideBulkPublishAsk();
+      updateBulkSchedulePreview();
+    });
+  });
+  ["bulkChYoutube", "bulkChTiktok", "bulkChInstagram", "bulkChFacebook"].forEach((id) => {
+    document.getElementById(id)?.addEventListener("change", () => {
+      hideBulkPublishAsk();
+      updateBulkSchedulePreview();
+    });
+  });
+  document.querySelectorAll("[data-bulk-access]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const channel = btn.getAttribute("data-bulk-access");
+      if (channel) void openBulkChannelAccess(channel);
+    });
+  });
+  document.getElementById("bulkPublishBtn")?.addEventListener("click", () => {
+    void startBulkPublish();
+  });
+  updateBulkSchedulePreview();
+}
+async function initBulkPublishPrefs() {
+  bindBulkPublishUi();
+  try {
+    const response = await fetch("/api/ui-prefs", { cache: "no-store" });
+    const data = await response.json();
+    const bulk = data && data.bulkPublish;
+    if (!bulk || typeof bulk !== "object") return;
+    if (!readBulkPublishPrefs()) {
+      if (bulk.date) document.getElementById("bulkPublishDate").value = bulk.date;
+      if (bulk.time) document.getElementById("bulkPublishTime").value = bulk.time;
+      if (bulk.source === "folder") setBulkSourceMode("folder");
+      if (bulk.folderLabel) {
+        bulkFolderLabel = bulk.folderLabel;
+        const note = document.getElementById("bulkFolderNote");
+        if (note) note.textContent = "Ultima cartella: " + bulk.folderLabel;
+      }
+      if (Array.isArray(bulk.channels)) {
+        ["youtube", "tiktok", "instagram", "facebook"].forEach((id) => {
+          const el = document.getElementById("bulkCh" + id.charAt(0).toUpperCase() + id.slice(1));
+          if (el) el.checked = bulk.channels.includes(id);
+        });
+      }
+      updateBulkSchedulePreview();
+    }
+  } catch (_) {}
+}
+void initBulkPublishPrefs();
+
 document.body.dataset.mode = "edit";
 document.querySelectorAll("#transformSection, #cropSection").forEach((section) => { section.hidden = false; });
 paintAllVolFaders();
