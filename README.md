@@ -2,6 +2,10 @@
 
 Editor locale per un video di gameplay: logo, musica, ritaglio, titolo, formati social ed effetti. Non è CapCut e non carica nulla online.
 
+![ViceCut, vista di montaggio](docs/images/vicecut-editor.png)
+
+![Scheda Progetto con anteprime dei file](docs/images/vicecut-progetto.png)
+
 ## Come installarlo
 
 1. Apri `ViceCut.dmg` (sulla Scrivania, oppure in `Scrivania/twitch`).
